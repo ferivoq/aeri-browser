@@ -118,6 +118,8 @@ Backups are files you export and control. The [Aeri website](https://aeri.ferenc
 
 This repository contains the Android browser code, Chromium patches, and the Astro website.
 
+Aeri is developed primarily with AI coding assistants. Human and AI-assisted contributions are welcome. Read the [browser and repository guide](AGENTS.md) or the [website guide for AI contributors](website/AGENTS.md) before making changes.
+
 | Path | Contents |
 | --- | --- |
 | [`product/`](product/) | Aeri’s Android interface, browser integration, resources, and tests. |

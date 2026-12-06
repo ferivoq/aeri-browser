@@ -2,6 +2,8 @@
 
 The website for [Aeri Browser](https://github.com/ferivoq/aeri-browser) is built with Astro and served as static HTML. The homepage and release notes share a layout, navigation and appearance controls. The gallery, feature groups and FAQ live in `src/components/home/`. The site uses system fonts and loads its assets locally.
 
+Aeri, including this website, is developed primarily with AI coding assistants. Read [AGENTS.md](AGENTS.md) for contributor guidance on the design, components, routes, checks, and deployment.
+
 ## Local previews
 
 Use Node.js 22.23.4 or newer. Run `npm ci` once, then `npm run dev` for the development server. Run `npm run check` to validate the Astro templates and TypeScript. To preview the production files, run `npm run build` followed by `npm run preview`. The homepage uses `/` and release notes use `/releases/`. The static build emits `index.html` and `releases/index.html`; existing `/releases.html` links redirect to the clean URL, including their query string and section.
