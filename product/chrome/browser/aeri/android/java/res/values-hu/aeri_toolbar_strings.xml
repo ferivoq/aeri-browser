@@ -540,5 +540,8 @@
     <string name="aeri_update_download">APK letöltése</string>
     <string name="aeri_update_queued">A letöltés elindult. A frissítéshez nyisd meg az APK-t a Letöltések mappából.</string>
     <string name="aeri_update_failed">A letöltés nem indult el. Próbáld újra.</string>
+    <string name="aeri_update_important">Fontos Aeri-frissítés</string>
+    <string name="aeri_update_engine_available">Az Aeri %1$s a Chromium %2$s verzióját használja. Frissíts a motor legújabb javításaiért.</string>
+    <string name="aeri_update_later">Később</string>
     <string name="aeri_open_source_licenses">Nyílt forráskódú licencek</string>
 </resources>

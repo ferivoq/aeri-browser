@@ -163,6 +163,7 @@ patches=(
   "$root/patches/0023-support-aeri-public-package.patch"
   "$root/patches/0024-preserve-chromium-engine-version.patch"
   "$root/patches/0025-include-aeri-license.patch"
+  "$root/patches/0026-distinguish-aeri-development-build.patch"
 )
 artifact="$state/apks/Chromium-$CHROMIUM_VERSION-arm64.apk"
 if [[ "$action" == build-aeri* ]]; then

@@ -5,8 +5,10 @@ package org.chromium.chrome.browser.aeri
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Environment
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -17,20 +19,50 @@ import java.io.IOException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-/** User-initiated checks for the public ARM64 distribution. */
+/** Release checks for the public ARM64 distribution. */
 internal object AeriUpdates {
     private const val REPOSITORY = "ferivoq/aeri-browser"
     private const val MAX_METADATA_BYTES = 512 * 1024
     private val versionPattern = Regex("""(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}""")
     private val digestPattern = Regex("""sha256:[0-9a-f]{64}""", RegexOption.IGNORE_CASE)
 
-    data class Release(val version: String, val filename: String, val url: String, val size: Long)
+    private val enginePattern = Regex("""(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}""")
+    private const val ENGINE_PREFIX = "Chromium engine: "
+    private const val IMPORTANT_MARKER = "<!-- aeri:update-important -->"
+
+    data class Release(
+        val version: String,
+        val filename: String,
+        val url: String,
+        val size: Long,
+        val engine: String?,
+        val important: Boolean,
+    )
     class RateLimited : IOException()
 
     fun isStableVersion(version: String) = versionPattern.matches(version)
 
+    @Suppress("DEPRECATION") // The int-flags overload works on Android 10 and 11.
+    fun installedVersion(context: Context): String? {
+        if (context.packageName != "org.aeribrowser" ||
+            context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 ||
+            "arm64-v8a" !in Build.SUPPORTED_ABIS) return null
+        return context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            ?.takeIf(::isStableVersion)
+    }
+
+    fun shouldPrompt(release: Release, installed: String, installedEngine: String): Boolean =
+        isNewer(release.version, installed) && (release.important || release.hasNewerEngine(installedEngine))
+
+    fun Release.hasNewerEngine(installed: String): Boolean =
+        engine != null && enginePattern.matches(installed) && compareVersions(engine, installed)
+
     fun isNewer(candidate: String, installed: String): Boolean {
         require(isStableVersion(candidate) && isStableVersion(installed))
+        return compareVersions(candidate, installed)
+    }
+
+    private fun compareVersions(candidate: String, installed: String): Boolean {
         for ((new, old) in candidate.split('.').zip(installed.split('.'))) {
             if (new.length != old.length) return new.length > old.length
             if (new != old) return new > old
@@ -49,6 +81,10 @@ internal object AeriUpdates {
         val filename = "Aeri-$version-arm64.apk"
         val url = "https://github.com/$REPOSITORY/releases/download/$tag/$filename"
         val assets = json.getJSONArray("assets")
+        val notes = json.optString("body", "").lineSequence().map(String::trim).toList()
+        val engine = notes.filter { it.startsWith(ENGINE_PREFIX) }.singleOrNull()
+            ?.removePrefix(ENGINE_PREFIX)?.takeIf(enginePattern::matches)
+        val important = IMPORTANT_MARKER in notes
         var release: Release? = null
         for (index in 0 until assets.length()) {
             val asset = assets.getJSONObject(index)
@@ -58,7 +94,7 @@ internal object AeriUpdates {
             if (release != null || asset.optString("state") != "uploaded" || size <= 0 ||
                 asset.optString("browser_download_url") != url ||
                 !digestPattern.matches(asset.optString("digest"))) throw JSONException("Invalid release APK")
-            release = Release(version, filename, url, size)
+            release = Release(version, filename, url, size, engine, important)
         }
         return release ?: throw JSONException("Missing release APK")
     }

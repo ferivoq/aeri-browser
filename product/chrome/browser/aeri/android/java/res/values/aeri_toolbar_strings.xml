@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
 <resources>
+    <string name="aeri_dev_app_name" translatable="false">Aeri Dev</string>
     <string name="aeri_passkeys">Passkeys</string>
     <string name="aeri_passkeys_detail">Use Bitwarden or another provider selected in Android settings.</string>
     <string name="aeri_passkeys_unsupported">Third-party passkey providers require Android 14 or later.</string>
@@ -540,5 +541,8 @@
     <string name="aeri_update_download">Download APK</string>
     <string name="aeri_update_queued">Download started. Open the APK from Downloads to update Aeri.</string>
     <string name="aeri_update_failed">Couldn’t start the download. Try again.</string>
+    <string name="aeri_update_important">Important Aeri update</string>
+    <string name="aeri_update_engine_available">Aeri %1$s includes Chromium %2$s. Update to get the latest engine fixes.</string>
+    <string name="aeri_update_later">Later</string>
     <string name="aeri_open_source_licenses">Open-source licenses</string>
 </resources>

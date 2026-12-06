@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -238,6 +239,16 @@ class AeriToolbar(
     private var usingFloatingBar = false
     private var pageFullscreen = false
     private var floatingPageUrl: GURL? = null
+    private val updatePrompt = AeriUpdatePrompt(activity, scope) {
+        readySignaled && !destroyRequested && rawState()?.mode == BrowserMode.REGULAR &&
+            pendingSetupStep == null && pendingShare == null && pendingNewSearch == null &&
+            settings == null && overview == null && !openingOverview && bookmarkLibrary == null &&
+            search == null && pageInfo == null && shareSheet == null && sheets.currentSheetContent == null &&
+            !pageFullscreen && !barFolded && elementZap == null && !omniboxFocused.get()
+    }
+    private val updateFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (focused) updatePrompt.schedule()
+    }
     private var pageInfo: AeriPageInfo? = null
     private var shareSheet: AeriModalSheet? = null
     private var pendingShare: String? = null
@@ -317,6 +328,7 @@ class AeriToolbar(
     private val sheetObserver = object : BottomSheetObserver {
         override fun onSheetContentChanged(newContent: BottomSheetContent?) {
             renderAiSwitch()
+            updatePrompt.schedule()
         }
     }
     private val captureCurrent = Runnable {
@@ -438,6 +450,7 @@ class AeriToolbar(
         this.visibilityController = visibilityController
         visibilityController.setBottomControlsHeight(heightPx)
         activity.window.decorView.setTag(R.id.aeri_context_menu_visibility_listener, contextMenuVisibility)
+        activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(updateFocusListener)
         sheets.addObserver(sheetObserver)
         visibleTab.addSyncObserver(onVisibleTabChanged)
         onVisibleTabChanged.onResult(visibleTab.get())
@@ -485,6 +498,8 @@ class AeriToolbar(
     override fun destroy() {
         destroyRequested = true
         val decor = activity.window.decorView
+        decor.viewTreeObserver.removeOnWindowFocusChangeListener(updateFocusListener)
+        updatePrompt.destroy()
         if (decor.getTag(R.id.aeri_context_menu_visibility_listener) === contextMenuVisibility) {
             decor.setTag(R.id.aeri_context_menu_visibility_listener, null)
         }
@@ -997,7 +1012,12 @@ class AeriToolbar(
             onAppearanceChanged = ::applyAppearance,
             onBarBehaviorChanged = ::applyBarBehavior,
             onHiddenElementsChanged = { visibleTab.get()?.let { applySiteAppearance(it) } },
-            onClosed = { settings = null; AeriAiTabs.refreshChatAccess(); renderAiSwitch() },
+            onClosed = {
+                settings = null
+                AeriAiTabs.refreshChatAccess()
+                renderAiSwitch()
+                updatePrompt.schedule()
+            },
         )
         settings = overlay
         renderAiSwitch()
@@ -1920,6 +1940,7 @@ class AeriToolbar(
             visibilityController?.setBottomControlsVisible(docked)
         }
         renderAiSwitch()
+        updatePrompt.schedule()
     }
 
     private fun renderBottomBar() {

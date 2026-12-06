@@ -1789,11 +1789,7 @@ internal class AeriSettings(
         }
         preference(fields, R.string.aeri_chromium_version, icon = Icon.GLOBE, summary = engineVersion)
         if (activity.packageName == "org.aeribrowser") {
-            if (AeriUpdates.isStableVersion(version) &&
-                activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 &&
-                Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
-                updateCheck(body, token, version)
-            }
+            AeriUpdates.installedVersion(activity)?.let { updateCheck(body, token, it) }
             preference(fields, R.string.aeri_open_source_licenses, icon = Icon.LIST) {
                 openSite("chrome://credits/")
             }

@@ -57,7 +57,7 @@ Check Empty and Tabs on the OnePlus as well. Open a separate Aeri window for Emp
 
 ## Signed ARM64 release
 
-The public application ID is `org.aeribrowser`. Its independent version and increasing Android version code are defined in [release.version](../build/release.version). The version of the browser engine comes from [chromium.lock](../chromium.lock). Android can install the public and development packages together, each with a separate browser profile.
+The public application ID is `org.aeribrowser`. Its independent version and increasing Android version code are defined in [release.version](../build/release.version). The version of the browser engine comes from [chromium.lock](../chromium.lock). Android can install the public and development packages together, each with a separate browser profile. The development package appears as **Aeri Dev** with a DEV badge on its launcher icon.
 
 ```bash
 tools/chromium build-aeri-release

@@ -3,4 +3,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Used through the launcher drawable in the generated APK manifest. -->
     <color name="aeri_launcher_background" tools:ignore="UnusedResources">#3B2F69</color>
+    <color name="aeri_dev_launcher_background">#304E61</color>
 </resources>

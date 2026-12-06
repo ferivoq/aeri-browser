@@ -52,11 +52,50 @@ public class AeriUpdatesTest {
     }
 
     @Test
+    public void foregroundPromptRequiresNewReleaseAndAnEngineUpdateOrImportantFix() throws Exception {
+        var engine = UPDATES.parseRelease(release().put("body", "Notes\n\nChromium engine: 159.0.8154.100"));
+        assertTrue(UPDATES.shouldPrompt(engine, "0.9.9", "159.0.8154.99"));
+        assertFalse(UPDATES.shouldPrompt(engine, "0.9.9", "159.0.8154.100"));
+        assertFalse(UPDATES.shouldPrompt(engine, "0.10.0", "159.0.8154.99"));
+        assertFalse(UPDATES.shouldPrompt(engine, "0.11.0", "159.0.8154.99"));
+        assertFalse(UPDATES.shouldPrompt(UPDATES.parseRelease(release()), "0.9.9", "159.0.8154.99"));
+
+        var important = UPDATES.parseRelease(release().put("body", "<!-- aeri:update-important -->"));
+        assertTrue(UPDATES.shouldPrompt(important, "0.9.9", "159.0.8154.100"));
+        assertFalse(UPDATES.shouldPrompt(important, "0.10.0", "159.0.8154.100"));
+    }
+
+    @Test
+    public void incidentalTextAndAmbiguousEngineNotesDoNotTriggerPrompts() throws Exception {
+        for (String notes : new String[] {
+                "See Chromium engine: 159.0.8154.100",
+                "Chromium engine: 159.0.8154.100-beta",
+                "Chromium engine: 159.0.8154.100\nChromium engine: 159.0.8154.101",
+                "Mentioned <!-- aeri:update-important --> in this paragraph."
+        }) {
+            var parsed = UPDATES.parseRelease(release().put("body", notes));
+            assertFalse(UPDATES.shouldPrompt(parsed, "0.9.9", "159.0.8154.99"));
+        }
+    }
+
+    @Test
+    public void updateCheckCooldownHandlesClockChangesAndExpiry() {
+        var prompt = AeriUpdatePrompt.Companion;
+        assertTrue(prompt.recentlyChecked(1000, 1999, 1000));
+        assertFalse(prompt.recentlyChecked(1000, 2000, 1000));
+        assertFalse(prompt.recentlyChecked(1000, 999, 1000));
+        assertFalse(prompt.recentlyChecked(0, 999, 1000));
+    }
+
+    @Test
     public void rejectsDraftsPrereleasesAndInvalidTags() throws Exception {
-        assertThrows(JSONException.class, () -> UPDATES.parseRelease(release().put("draft", true)));
-        assertThrows(JSONException.class, () -> UPDATES.parseRelease(release().put("prerelease", true)));
+        JSONObject draft = release().put("draft", true);
+        JSONObject prerelease = release().put("prerelease", true);
+        assertThrows(JSONException.class, () -> UPDATES.parseRelease(draft));
+        assertThrows(JSONException.class, () -> UPDATES.parseRelease(prerelease));
         for (String tag : new String[] {"v0.10.0-beta", "0.10.0", "v00.10.0", "v159.0.8154.58"}) {
-            assertThrows(JSONException.class, () -> UPDATES.parseRelease(release().put("tag_name", tag)));
+            JSONObject data = release().put("tag_name", tag);
+            assertThrows(JSONException.class, () -> UPDATES.parseRelease(data));
         }
     }
 

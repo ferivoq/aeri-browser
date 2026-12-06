@@ -114,7 +114,7 @@ You need an **ARM64 phone running Android 10 or later**.
 2. Open it on your phone. If Android asks, allow the browser or file manager that opened the APK to install apps.
 3. Install Aeri and go through onboarding to choose your search engine and appearance.
 
-For updates, open **Settings → About Aeri → Check for updates**, then download and open the newer APK. Aeri checks GitHub when you tap the button. Users on 0.1.0 need to install a newer APK manually once to get the update checker.
+Aeri checks GitHub Releases while you browse and reminds you about newer Chromium engines and releases marked important. Choose **Later** to defer a reminder. You can also check manually in **Settings → About Aeri → Check for updates**, then download and open the newer APK.
 
 The public app uses `org.aeribrowser`. Development builds use `org.aeribrowser.dev` and install alongside it, with their own browser data.
 

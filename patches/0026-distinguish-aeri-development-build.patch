@@ -1,0 +1,20 @@
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -219,10 +219,15 @@
+     <!-- Set android:largeHeap to "true" to allow more than the default
+          Java heap limit (32Mb on Nexus S, 48Mb on Xoom). -->
+       <application android:name="{% block application_name %}org.chromium.chrome.browser.base.SplitChromeApplication{% endblock %}"
++        {% if manifest_package == 'org.aeribrowser.dev' %}
++        android:icon="@drawable/aeri_dev_launcher"
++        android:roundIcon="@drawable/aeri_dev_launcher"
++        {% else %}
+         android:icon="@drawable/aeri_launcher"
+         android:roundIcon="@drawable/aeri_launcher"
++        {% endif %}
+         android:localeConfig="@xml/aeri_locales"
+-        android:label="{% block application_label %}@string/app_name{% endblock %}"
++        android:label="{% block application_label %}{% if manifest_package == 'org.aeribrowser.dev' %}@string/aeri_dev_app_name{% else %}@string/app_name{% endif %}{% endblock %}"
+         android:memtagMode="async"
+         android:largeHeap="false"
+         android:manageSpaceActivity="@string/manage_space_activity"

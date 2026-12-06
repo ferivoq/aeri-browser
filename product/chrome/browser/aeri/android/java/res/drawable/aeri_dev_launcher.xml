@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Referenced by the generated Chromium APK manifest. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedResources">
+    <background android:drawable="@color/aeri_dev_launcher_background" />
+    <foreground android:drawable="@drawable/aeri_dev_launcher_foreground" />
+    <monochrome android:drawable="@drawable/aeri_dev_launcher_monochrome" />
+</adaptive-icon>
