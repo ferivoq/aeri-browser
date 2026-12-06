@@ -1,0 +1,4 @@
+# Android Stable release verified against Chromium Dash and the upstream tag.
+CHROMIUM_VERSION=159.0.8154.58
+CHROMIUM_REVISION=dddaafb376caed960222ec039fe068737c3bb2db
+DEPOT_TOOLS_REVISION=2960e876ad78502c616e27e1a89b9e01ca77ca7e

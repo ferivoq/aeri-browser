@@ -1,0 +1,128 @@
+.release-main {
+  width: min(100%, 58rem);
+  margin: clamp(1.25rem, 3.5vw, 3rem) auto 3rem;
+}
+.release-main h1 {
+  margin: .85rem 0 clamp(1.25rem, 3vw, 2rem);
+  font: 670 clamp(2.5rem, 5vw, 4.25rem)/1.06 var(--display);
+  letter-spacing: -.055em;
+}
+.release-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding-inline: .75rem 1rem;
+  border-radius: 2rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+.release-back svg { width: 18px; height: 18px; }
+.release-back:hover { background: var(--group); }
+
+.build-log {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(13rem, .8fr);
+  grid-template-areas: "stamp specs" "summary specs";
+  align-items: start;
+  gap: 1.15rem clamp(1.75rem, 4.5vw, 4rem);
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: 26px;
+  background: var(--surface);
+}
+.build-stamp {
+  grid-area: stamp;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: .85rem;
+}
+.build-stamp::before {
+  content: "";
+  grid-row: span 2;
+  width: 48px;
+  height: 48px;
+  background: url('/assets/aeri.svg') center / contain no-repeat;
+}
+.build-stamp h2 {
+  margin: 0;
+  color: var(--text);
+  font: 640 clamp(1.3rem, 2.5vw, 1.75rem)/1.15 var(--display);
+  letter-spacing: -.035em;
+}
+.build-stamp time, .download-deadline, .file-specs dt, .file-specs small {
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.build-summary { grid-area: summary; min-width: 0; }
+.build-summary > p:first-child { margin: 0 0 1.1rem; }
+.build-summary .download-deadline { margin: .6rem 0 0; }
+.file-specs {
+  grid-area: specs;
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  margin: 0;
+  padding-inline-start: clamp(1.25rem, 3vw, 2rem);
+  border-inline-start: 1px solid var(--rule);
+}
+.file-specs > div { padding-block: .6rem; }
+.file-specs > div + div { border-top: 1px solid var(--rule); }
+.file-specs dd, .requirements dd { margin: 0; }
+.file-specs dd { font-size: .9375rem; }
+.file-specs small { white-space: nowrap; }
+
+.build-section {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(9rem, .8fr) minmax(0, 1.65fr);
+  gap: .8rem clamp(1.5rem, 4vw, 3rem);
+  padding-block: clamp(1.5rem, 3.4vw, 2.3rem);
+}
+.build-section + .build-section { border-top: 1px solid var(--rule); }
+.build-section h2 {
+  margin: 0;
+  font: 620 clamp(1.25rem, 2.3vw, 1.65rem)/1.2 var(--display);
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.release-steps, .requirements, .build-section p { margin: 0; }
+.release-steps { padding-left: 1.3rem; }
+.release-steps li { padding-inline-start: .4rem; }
+.release-steps li + li { margin-top: .5rem; }
+.release-steps li::marker { color: var(--accent); font-weight: 600; }
+.build-section .file-digest {
+  margin: .65rem 0 0;
+  padding: .8rem 1rem;
+  border-radius: 15px;
+  background: var(--surface);
+  user-select: all;
+}
+.release-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.release-main code { overflow-wrap: anywhere; }
+.requirements > div + div { margin-top: .75rem; }
+.requirements dt { font-weight: 600; }
+.requirements dd, .release-credits p { color: var(--muted); }
+.release-credits { padding-inline: 1.15rem; border-radius: 18px; background: var(--surface); }
+.release-credits summary { padding-block: .85rem; cursor: pointer; font-weight: 550; }
+.release-credits summary::marker { color: var(--muted); }
+.release-credits p { padding-bottom: 1rem; font-size: .875rem; }
+
+@media (max-width: 650px) {
+  .build-log { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stamp" "summary" "specs"; }
+  .file-specs { padding: .45rem 0 0; border: 0; border-top: 1px solid var(--rule); }
+  .file-specs > div { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: .5rem; }
+  .file-specs > div + div { border: 0; }
+  .build-section { grid-template-columns: minmax(0, 1fr); }
+}
+[data-reader="true"] .build-log {
+  grid-template-areas: "stamp" "summary" "specs";
+  background: transparent;
+  padding-inline: 0;
+}
+[data-reader="true"] .build-stamp::before { display: none; }
+[data-reader="true"] .file-specs { padding: 0; border: 0; }
+[data-reader="true"] .file-specs > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem; }

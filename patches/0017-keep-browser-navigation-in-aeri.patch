@@ -1,0 +1,156 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
+index 3429f1cf1b..1aff171ca4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/LaunchIntentDispatcher.java
+@@ -64,8 +64,10 @@ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabId;
+ import org.chromium.chrome.browser.tabwindow.TabWindowInfo;
+ import org.chromium.chrome.browser.tabwindow.TabWindowManager;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.util.AndroidTaskUtils;
+ import org.chromium.components.embedder_support.util.UrlConstants;
++import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.components.externalauth.ExternalAuthUtils;
+ import org.chromium.ui.widget.Toast;
+ import org.chromium.webapk.lib.common.WebApkConstants;
+@@ -118,6 +120,16 @@ public class LaunchIntentDispatcher {
+     public static @Action int dispatchToCustomTabActivity(Activity currentActivity, Intent intent) {
+         LaunchIntentDispatcher dispatcher = new LaunchIntentDispatcher(currentActivity, intent);
+         if (!isCustomTabIntent(dispatcher.mIntent)) return Action.CONTINUE;
++        String address = dispatcher.mIntent.getDataString();
++        if (BottomBarConfigUtils.isAeriToolbarEnabled(currentActivity)
++                && Intent.ACTION_VIEW.equals(dispatcher.mIntent.getAction())
++                && address != null
++                && UrlUtilities.isHttpOrHttps(address)
++                && canOpenCustomTabInBrowser(dispatcher.mIntent)) {
++            Intent browserIntent = new Intent(dispatcher.mIntent);
++            IntentUtils.safeRemoveExtra(browserIntent, CustomTabsIntent.EXTRA_SESSION);
++            return dispatchToTabbedActivity(currentActivity, browserIntent);
++        }
+         if (shouldOverrideAlwaysOpenInBrowser(dispatcher.mIntent)) {
+             RecordUserAction.record("CustomTabs.AlwaysOpenInBrowserOverride");
+             return dispatcher.dispatchToTabbedActivity();
+@@ -685,6 +697,10 @@ public class LaunchIntentDispatcher {
+                 .readBoolean(ChromePreferenceKeys.CUSTOM_TABS_ALWAYS_OPEN_IN_BROWSER, false)) {
+             return false;
+         }
++        return canOpenCustomTabInBrowser(intent);
++    }
++
++    private static boolean canOpenCustomTabInBrowser(Intent intent) {
+         if (IntentHandler.wasIntentSenderChrome(intent)) {
+             return false;
+         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+index 43df762..75133fd 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+@@ -71,6 +71,7 @@ import org.chromium.chrome.browser.content.ContentUtils;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
+ import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
++import org.chromium.chrome.browser.aeri.AeriInternalPages;
+ import org.chromium.chrome.browser.native_page.NativePageAssassin;
+ import org.chromium.chrome.browser.native_page.NativePageFactory;
+ import org.chromium.chrome.browser.night_mode.NightModeUtils;
+@@ -92,6 +93,7 @@ import org.chromium.chrome.browser.tabmodel.TabModel;
+ import org.chromium.chrome.browser.tabmodel.TabModelType;
+ import org.chromium.chrome.browser.tabwindow.TabWindowManager;
+ import org.chromium.chrome.browser.ui.native_page.BeforeUnloadCallback;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.native_page.FrozenNativePage;
+ import org.chromium.chrome.browser.ui.native_page.NativePage;
+ import org.chromium.chrome.browser.ui.native_page.NativePage.SmoothTransitionDelegate;
+@@ -1069,6 +1071,14 @@ class TabImpl implements Tab, TabInternal {
+                         TabLoadStatus.DEFAULT_PAGE_LOAD, /* navigationHandle= */ null);
+             }
+ 
++            // Identify Aeri's browser-owned URLs before Java or native about: commands can run.
++            // TODO(crbug.com/40549331): Stop fixing up URLs from untrusted sources when all
++            // callers have migrated to GURL.
++            GURL fixedUrl = UrlFormatter.fixupUrl(params.getUrl());
++            boolean aeriInternalUrl =
++                    BottomBarConfigUtils.isAeriToolbarEnabled(ContextUtils.getApplicationContext())
++                            && AeriInternalPages.destination(fixedUrl) != null;
++
+             // Call getPdfInfoAndUpdateLoadUrl(params) unconditionally so params.setIsPdf(true) is
+             // set even when a previous native page commit is pending.
+             PdfInfo pdfInfo = getPdfInfoAndUpdateLoadUrl(params);
+@@ -1076,28 +1086,24 @@ class TabImpl implements Tab, TabInternal {
+             // TabImplJni.get().loadUrl until the android view has entirely rendered.
+             if (!mIsNativePageCommitPending) {
+                 mIsNativePageCommitPending =
+-                        maybeShowNativePage(params.getUrl(), /* forceReload= */ false, pdfInfo);
++                        maybeShowNativePage(
++                                aeriInternalUrl ? fixedUrl.getSpec() : params.getUrl(),
++                                /* forceReload= */ false,
++                                pdfInfo);
+             }
+ 
+-            if ("chrome://java-crash/".equals(params.getUrl())) {
++            if (!aeriInternalUrl && "chrome://java-crash/".equals(params.getUrl())) {
+                 return handleJavaCrash();
+             }
+ 
+             ensureValidForLoadUrl();
+ 
+-            // TODO(crbug.com/40549331): Don't fix up all URLs. Documentation on
+-            // FixupURL explicitly says not to use it on URLs coming from untrustworthy
+-            // sources, like other apps. Once migrations of Java code to GURL are complete
+-            // and incoming URLs are converted to GURLs at their source, we can make
+-            // decisions of whether or not to fix up GURLs on a case-by-case basis based
+-            // on trustworthiness of the incoming URL.
+-            GURL fixedUrl = UrlFormatter.fixupUrl(params.getUrl());
+             // Request desktop sites if necessary. Fall back to the Url in webContents for site
+             // level setting.
+             params.setOverrideUserAgent(
+                     calculateUserAgentOverrideOption(fixedUrl.isValid() ? fixedUrl : null));
+ 
+-            LoadUrlResult result = loadUrlInternal(params, fixedUrl);
++            LoadUrlResult result = loadUrlInternal(params, fixedUrl, aeriInternalUrl);
+ 
+             try (TraceEvent event = TraceEvent.scoped("Tab.loadUrl.TabObservers.onLoadUrl")) {
+                 for (TabObserver observer : mObservers) {
+@@ -1124,7 +1130,8 @@ class TabImpl implements Tab, TabInternal {
+         }
+     }
+ 
+-    private LoadUrlResult loadUrlInternal(LoadUrlParams params, GURL fixedUrl) {
++    private LoadUrlResult loadUrlInternal(
++            LoadUrlParams params, GURL fixedUrl, boolean aeriInternalUrl) {
+         if (mWebContents == null) return new LoadUrlResult(TabLoadStatus.PAGE_LOAD_FAILED, null);
+ 
+         if (!fixedUrl.isValid()) return new LoadUrlResult(TabLoadStatus.PAGE_LOAD_FAILED, null);
+@@ -1141,7 +1148,7 @@ class TabImpl implements Tab, TabInternal {
+             RecordUserAction.record("ShowHistory");
+         }
+ 
+-        if (TabImplJni.get().handleNonNavigationAboutURL(fixedUrl)) {
++        if (!aeriInternalUrl && TabImplJni.get().handleNonNavigationAboutURL(fixedUrl)) {
+             return new LoadUrlResult(TabLoadStatus.DEFAULT_PAGE_LOAD, null);
+         }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
+index 0dbdb1698a2..02f0d7da048 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
+@@ -41,6 +41,7 @@ import org.chromium.chrome.browser.share.send_tab_to_self.OtherDevicesShortcutCo
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabId;
+ import org.chromium.chrome.browser.tabwindow.TabWindowInfo;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.webapps.WebappLauncherActivity;
+ import org.chromium.webapk.lib.common.WebApkConstants;
+ 
+@@ -135,7 +136,10 @@ public class ChromeLauncherActivity extends Activity {
+         }
+ 
+         // Check if we should push the user through First Run.
+-        if (FirstRunFlowSequencer.launch(this, intent)) return;
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)
++                && FirstRunFlowSequencer.launch(this, intent)) {
++            return;
++        }
+ 
+         // Check if we should launch a Custom Tab.
+         if (LaunchIntentDispatcher.isCustomTabIntent(intent)) {

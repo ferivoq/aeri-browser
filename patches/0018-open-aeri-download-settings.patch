@@ -1,0 +1,530 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadManagerCoordinatorFactoryHelper.java b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadManagerCoordinatorFactoryHelper.java
+index 28725849e9a..2c0e0377212 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadManagerCoordinatorFactoryHelper.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadManagerCoordinatorFactoryHelper.java
+@@ -10,15 +10,22 @@ import android.content.Context;
+ import org.chromium.base.Callback;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadSettings;
++import org.chromium.chrome.browser.download.DirectoryOption;
++import org.chromium.chrome.browser.download.DownloadDialogBridge;
+ import org.chromium.chrome.browser.download.DownloadMetrics;
+ import org.chromium.chrome.browser.download.DownloadStartupUtils;
+ import org.chromium.chrome.browser.download.DownloadUtils;
++import org.chromium.chrome.browser.download.StringUtils;
+ import org.chromium.chrome.browser.download.home.DownloadManagerCoordinator;
+ import org.chromium.chrome.browser.download.home.DownloadManagerCoordinatorFactory;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfig;
+ import org.chromium.chrome.browser.download.items.OfflineContentAggregatorFactory;
++import org.chromium.chrome.browser.download.settings.DownloadDirectoryAdapter;
++import org.chromium.chrome.browser.download.settings.DownloadLocationHelperImpl;
+ import org.chromium.chrome.browser.download.settings.DownloadSettings;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
++import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
+ import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+@@ -26,8 +33,13 @@ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.settings.SettingsNavigation;
+ import org.chromium.components.browser_ui.util.GlobalDiscardableReferencePool;
+ import org.chromium.components.offline_items_collection.OfflineItem;
++import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+ 
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.Consumer;
++
+ /** A helper class to build and return an {@link DownloadManagerCoordinator}. */
+ @NullMarked
+ class DownloadManagerCoordinatorFactoryHelper {
+@@ -58,7 +70,9 @@ class DownloadManagerCoordinatorFactoryHelper {
+                 /* isOffTheRecord= */ config.otrProfileId != null);
+ 
+         Callback<Context> settingsLaunchHelper =
+-                DownloadManagerCoordinatorFactoryHelper::settingsLaunchHelper;
++                config.useAeriStyle
++                        ? context -> showAeriDownloadSettings(activity)
++                        : DownloadManagerCoordinatorFactoryHelper::settingsLaunchHelper;
+         Callback<OfflineItem> openWithHandler =
+                 item -> {
+                     if (item.filePath == null || item.mimeType == null) return;
+@@ -86,6 +100,98 @@ class DownloadManagerCoordinatorFactoryHelper {
+                 GlobalDiscardableReferencePool.getReferencePool());
+     }
+ 
++    private static void showAeriDownloadSettings(Activity activity) {
++        // Download defaults belong to the regular profile, including from private downloads.
++        Profile profile = ProfileManager.getLastUsedRegularProfile();
++        AeriDownloadSettings.show(activity, new DownloadPreferenceActions(activity, profile));
++    }
++
++    private static final class DownloadPreferenceActions implements AeriDownloadSettings.Actions {
++        private final Activity mActivity;
++        private final Profile mProfile;
++        private final DownloadLocationHelperImpl mLocation;
++
++        DownloadPreferenceActions(Activity activity, Profile profile) {
++            mActivity = activity;
++            mProfile = profile;
++            mLocation = new DownloadLocationHelperImpl(profile);
++        }
++
++        @Override
++        public String currentDirectory() {
++            return mLocation.getDownloadDefaultDirectory();
++        }
++
++        @Override
++        public void loadDirectories(Consumer<List<AeriDownloadSettings.Location>> result) {
++            // Reuse Chromium's directory names, removable storage discovery and availability.
++            class Locations implements DownloadDirectoryAdapter.Delegate {
++                final DownloadDirectoryAdapter adapter =
++                        new DownloadDirectoryAdapter(mActivity, this);
++
++                @Override
++                public void onDirectoryOptionsUpdated() {
++                    List<AeriDownloadSettings.Location> options = new ArrayList<>();
++                    for (int i = 0; i < adapter.getCount(); i++) {
++                        if (!(adapter.getItem(i) instanceof DirectoryOption directory)
++                                || directory.name == null) {
++                            continue;
++                        }
++                        boolean available = adapter.isEnabled(i);
++                        String freeSpace =
++                                available
++                                        ? StringUtils.getAvailableBytesForUi(mActivity, directory.availableSpace)
++                                        : "";
++                        options.add(new AeriDownloadSettings.Location(
++                                directory.name, directory.location, freeSpace, available));
++                    }
++                    result.accept(options);
++                }
++
++                @Override
++                public void onDirectorySelectionChanged() {}
++
++                @Override
++                public DownloadDirectoryAdapter.DownloadLocationHelper getDownloadLocationHelper() {
++                    return mLocation;
++                }
++            }
++            new Locations().adapter.update();
++        }
++
++        @Override
++        public void setDirectory(String path) {
++            mLocation.setDownloadAndSaveFileDefaultDirectory(path);
++        }
++
++        @Override
++        public AeriDownloadSettings.Toggle locationPrompt() {
++            return new AeriDownloadSettings.Toggle(
++                    DownloadSettings.isLocationPromptEnabled(mProfile),
++                    DownloadDialogBridge.isLocationDialogManaged(mProfile),
++                    null);
++        }
++
++        @Override
++        public void setLocationPrompt(boolean enabled) {
++            DownloadSettings.setLocationPromptEnabled(mProfile, enabled);
++        }
++
++        @Override
++        public AeriDownloadSettings.@Nullable Toggle autoOpenPdf() {
++            if (!DownloadSettings.showsAutoOpenPdfPreference(mProfile)) return null;
++            return new AeriDownloadSettings.Toggle(
++                    UserPrefs.get(mProfile).getBoolean(Pref.AUTO_OPEN_PDF_ENABLED),
++                    false,
++                    DownloadSettings.autoOpenPdfDescription(mActivity));
++        }
++
++        @Override
++        public void setAutoOpenPdf(boolean enabled) {
++            UserPrefs.get(mProfile).setBoolean(Pref.AUTO_OPEN_PDF_ENABLED, enabled);
++        }
++    }
++
+     private static void settingsLaunchHelper(Context context) {
+         SettingsNavigation settingsNavigation =
+                 SettingsNavigationFactory.createSettingsNavigation();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+index 7241e8e9293..eac3f3ab9f6 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+@@ -71,6 +71,7 @@ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabLaunchType;
+ import org.chromium.chrome.browser.tabmodel.document.ChromeAsyncTabLauncher;
+ import org.chromium.chrome.browser.ui.native_page.NativePage;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.util.BrowserUiUtils;
+ import org.chromium.chrome.browser.util.ChromeAccessibilityUtil;
+ import org.chromium.components.background_task_scheduler.TaskIds;
+@@ -171,7 +172,8 @@ public class DownloadUtils {
+             return false;
+         }
+ 
+-        if (isTablet) {
++        // Aeri's internal page router sends download addresses to the library activity.
++        if (isTablet && !BottomBarConfigUtils.isAeriToolbarEnabled(appContext)) {
+             LoadUrlParams params = new LoadUrlParams(UrlConstants.DOWNLOADS_URL);
+             ChromeAsyncTabLauncher delegate =
+                     new ChromeAsyncTabLauncher(
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
+index c0859a163c2..53b2306be26 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
+@@ -218,6 +218,7 @@ public class DownloadLocationDialogCoordinator
+                 mDialogType,
+                 mTotalBytes,
+                 (isChecked) -> {
++                    if (!canChangeLocationPrompt()) return;
+                     DownloadDialogBridge.setPromptForDownloadAndroid(
+                             assertNonNull(mProfile),
+                             isChecked
+@@ -275,7 +276,7 @@ public class DownloadLocationDialogCoordinator
+         builder.with(DownloadLocationDialogProperties.SHOW_SUBTITLE, true);
+         builder.with(
+                 DownloadLocationDialogProperties.DONT_SHOW_AGAIN_CHECKBOX_SHOWN,
+-                !mLocationDialogManaged);
++                canChangeLocationPrompt());
+         switch (mDialogType) {
+             case DownloadLocationDialogType.LOCATION_FULL:
+                 builder.with(
+@@ -386,7 +387,7 @@ public class DownloadLocationDialogCoordinator
+ 
+         // Update preference to show prompt based on whether checkbox is checked only when the user
+         // click the positive button.
+-        if (!mLocationDialogManaged) {
++        if (canChangeLocationPrompt()) {
+             DownloadDialogBridge.setPromptForDownloadAndroid(
+                     mProfile,
+                     dontShowAgain
+@@ -395,6 +396,13 @@ public class DownloadLocationDialogCoordinator
+         }
+     }
+ 
++    private boolean canChangeLocationPrompt() {
++        return mDialogType == DownloadLocationDialogType.DEFAULT
++                && !mLocationDialogManaged
++                && mProfile != null
++                && !mProfile.isOffTheRecord();
++    }
++
+     private void cancel() {
+         assert mController != null;
+         mController.onDownloadLocationDialogCanceled();
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+index 14ba929ceb7..cd6368eb95c 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+@@ -63,7 +63,7 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+                     }
+                 };
+         mLocationPromptEnabledPref.setManagedPreferenceDelegate(mLocationPromptEnabledPrefDelegate);
+-        if (shouldHideLocationPromptPref(getProfile())) {
++        if (!showsLocationPrompt(getProfile())) {
+             mLocationPromptEnabledPref.setVisible(false);
+         } else {
+             mLocationPromptEnabledPref.setOnPreferenceChangeListener(this);
+@@ -74,27 +74,26 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+ 
+         mAutoOpenPdfEnabledPref =
+                 (ChromeSwitchPreference) findPreference(PREF_AUTO_OPEN_PDF_ENABLED);
+-        if (shouldEnableAutoOpenPdf(getProfile())) {
++        if (!showsAutoOpenPdfPreference(getProfile())) {
+             mAutoOpenPdfEnabledPref.setVisible(false);
+         } else {
+             mAutoOpenPdfEnabledPref.setOnPreferenceChangeListener(this);
+-            String summary =
+-                    (MimeUtils.getPdfIntentHandlers().size() == 1)
+-                            ? getActivity()
+-                                    .getString(
+-                                            R.string.auto_open_pdf_enabled_with_app_description,
+-                                            MimeUtils.getDefaultPdfViewerName())
+-                            : getActivity().getString(R.string.auto_open_pdf_enabled_description);
+-            mAutoOpenPdfEnabledPref.setSummaryOn(summary);
++            mAutoOpenPdfEnabledPref.setSummaryOn(autoOpenPdfDescription(requireContext()));
+         }
+     }
+ 
+-    private static boolean shouldHideLocationPromptPref(Profile profile) {
+-        if (isSystemFileDialogEnabled()) {
+-            return false;
+-        }
+-        return PdfUtils.shouldOpenPdfInline(profile.isOffTheRecord())
+-                && DownloadDirectoryProvider.getSecondaryStorageDownloadDirectories().isEmpty();
++    public static boolean showsLocationPrompt(Profile profile) {
++        return isSystemFileDialogEnabled()
++                || !PdfUtils.shouldOpenPdfInline(profile.isOffTheRecord())
++                || !DownloadDirectoryProvider.getSecondaryStorageDownloadDirectories().isEmpty();
++    }
++
++    public static String autoOpenPdfDescription(Context context) {
++        return MimeUtils.getPdfIntentHandlers().size() == 1
++                ? context.getString(
++                        R.string.auto_open_pdf_enabled_with_app_description,
++                        MimeUtils.getDefaultPdfViewerName())
++                : context.getString(R.string.auto_open_pdf_enabled_description);
+     }
+ 
+     private static boolean isSystemFileDialogEnabled() {
+@@ -103,8 +102,28 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+                         ChromeFeatureList.ENABLE_DOWNLOAD_SAVE_AS_SYSTEM_FILE_DIALOG);
+     }
+ 
+-    private static boolean shouldEnableAutoOpenPdf(Profile profile) {
+-        return PdfUtils.shouldOpenPdfInline(profile.isOffTheRecord());
++    public static boolean showsAutoOpenPdfPreference(Profile profile) {
++        return !PdfUtils.shouldOpenPdfInline(profile.isOffTheRecord());
++    }
++
++    public static boolean isLocationPromptEnabled(Profile profile) {
++        if (DownloadDialogBridge.isLocationDialogManaged(profile) || isSystemFileDialogEnabled()) {
++            return DownloadDialogBridge.getPromptForDownload(profile);
++        }
++        return DownloadDialogBridge.getPromptForDownloadAndroid(profile)
++                == DownloadPromptStatus.SHOW_PREFERENCE;
++    }
++
++    public static void setLocationPromptEnabled(Profile profile, boolean enabled) {
++        if (DownloadDialogBridge.isLocationDialogManaged(profile)) return;
++
++        if (isSystemFileDialogEnabled()) {
++            DownloadDialogBridge.setPromptForDownload(profile, enabled);
++        } else {
++            DownloadDialogBridge.setPromptForDownloadAndroid(
++                    profile,
++                    enabled ? DownloadPromptStatus.SHOW_PREFERENCE : DownloadPromptStatus.DONT_SHOW);
++        }
+     }
+ 
+     @Override
+@@ -134,25 +153,11 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+     private void updateDownloadSettings() {
+         mLocationChangePref.updateSummary();
+ 
+-        boolean isLocationDialogManaged =
+-                DownloadDialogBridge.isLocationDialogManaged(getProfile());
+-        if (isLocationDialogManaged || isSystemFileDialogEnabled()) {
+-            // Location prompt can be controlled by enterprise policy or synced pref when OS file
+-            // picker is enabled.
+-            mLocationPromptEnabledPref.setChecked(
+-                    DownloadDialogBridge.getPromptForDownload(getProfile()));
+-            if (!isLocationDialogManaged) {
+-                mLocationPromptEnabledPref.setEnabled(true);
+-            }
+-        } else {
+-            // Location prompt is marked enabled if the prompt status is not DONT_SHOW.
+-            boolean isLocationPromptEnabled =
+-                    DownloadDialogBridge.getPromptForDownloadAndroid(getProfile())
+-                            != DownloadPromptStatus.DONT_SHOW;
+-            mLocationPromptEnabledPref.setChecked(isLocationPromptEnabled);
++        mLocationPromptEnabledPref.setChecked(isLocationPromptEnabled(getProfile()));
++        if (!DownloadDialogBridge.isLocationDialogManaged(getProfile())) {
+             mLocationPromptEnabledPref.setEnabled(true);
+         }
+-        if (!PdfUtils.shouldOpenPdfInline(getProfile().isOffTheRecord())) {
++        if (showsAutoOpenPdfPreference(getProfile())) {
+             mAutoOpenPdfEnabledPref.setChecked(
+                     UserPrefs.get(getProfile()).getBoolean(Pref.AUTO_OPEN_PDF_ENABLED));
+             mAutoOpenPdfEnabledPref.setEnabled(true);
+@@ -163,19 +168,7 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+     @Override
+     public boolean onPreferenceChange(Preference preference, Object newValue) {
+         if (PREF_LOCATION_PROMPT_ENABLED.equals(preference.getKey())) {
+-            if (isSystemFileDialogEnabled()) {
+-                DownloadDialogBridge.setPromptForDownload(getProfile(), (boolean) newValue);
+-            } else if ((boolean) newValue) {
+-                // Only update if the download location dialog has been shown before.
+-                if (DownloadDialogBridge.getPromptForDownloadAndroid(getProfile())
+-                        != DownloadPromptStatus.SHOW_INITIAL) {
+-                    DownloadDialogBridge.setPromptForDownloadAndroid(
+-                            getProfile(), DownloadPromptStatus.SHOW_PREFERENCE);
+-                }
+-            } else {
+-                DownloadDialogBridge.setPromptForDownloadAndroid(
+-                        getProfile(), DownloadPromptStatus.DONT_SHOW);
+-            }
++            setLocationPromptEnabled(getProfile(), (boolean) newValue);
+         } else if (PREF_AUTO_OPEN_PDF_ENABLED.equals(preference.getKey())) {
+             UserPrefs.get(getProfile()).setBoolean(Pref.AUTO_OPEN_PDF_ENABLED, (boolean) newValue);
+         }
+@@ -203,10 +196,10 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+                 @Override
+                 public void updateDynamicPreferences(
+                         Context context, SettingsIndexData indexData, Profile profile) {
+-                    if (shouldHideLocationPromptPref(profile)) {
++                    if (!showsLocationPrompt(profile)) {
+                         indexData.removeEntry(getUniqueId(PREF_LOCATION_PROMPT_ENABLED));
+                     }
+-                    if (shouldEnableAutoOpenPdf(profile)) {
++                    if (!showsAutoOpenPdfPreference(profile)) {
+                         indexData.removeEntry(getUniqueId(PREF_AUTO_OPEN_PDF_ENABLED));
+                     }
+                 }
+diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
+index c3785cf6580..b6581464f28 100644
+--- a/chrome/browser/download/chrome_download_manager_delegate.cc
++++ b/chrome/browser/download/chrome_download_manager_delegate.cc
+@@ -1671,20 +1671,20 @@ void ChromeDownloadManagerDelegate::RequestConfirmation(
+   content::WebContents* web_contents =
+       content::DownloadItemUtils::GetWebContents(download);
+ 
+-  bool is_save_as_enabled = IsDownloadSaveAsContextMenuEnabled();
+-  if (reason == DownloadConfirmationReason::SAVE_AS && !is_save_as_enabled) {
+-    // If this is a 'Save As' download, just run without confirmation.
+-    std::move(callback).Run(
+-        DownloadConfirmationResult::CONTINUE_WITHOUT_CONFIRMATION,
+-        ui::SelectedFileInfo(suggested_path));
+-    return;
+-  }
+-
+-  if (reason == DownloadConfirmationReason::SAVE_AS && is_save_as_enabled &&
+-      IsDownloadSystemFileDialogEnabled()) {
+-    ShowFilePickerWithUserTakeover(
+-        download, GetTargetContentUri(suggested_path), std::move(callback));
+-    return;
++  if (reason == DownloadConfirmationReason::SAVE_AS) {
++    const bool is_save_as_enabled = IsDownloadSaveAsContextMenuEnabled();
++    if (download_prefs_->PromptForDownload() ||
++        (is_save_as_enabled && IsDownloadSystemFileDialogEnabled())) {
++      ShowFilePickerWithUserTakeover(
++          download, GetTargetContentUri(suggested_path), std::move(callback));
++      return;
++    }
++    if (!is_save_as_enabled) {
++      std::move(callback).Run(
++          DownloadConfirmationResult::CONTINUE_WITHOUT_CONFIRMATION,
++          ui::SelectedFileInfo(suggested_path));
++      return;
++    }
+   }
+ 
+   if (!web_contents || reason == DownloadConfirmationReason::UNEXPECTED) {
+@@ -1715,8 +1715,9 @@ void ChromeDownloadManagerDelegate::RequestConfirmation(
+     return;
+   }
+ 
+-  if (reason == DownloadConfirmationReason::PREFERENCE &&
+-      IsDownloadSystemFileDialogEnabled()) {
++  // The system picker lets phone users choose any writable folder, including
++  // devices where the legacy dialog would skip its only destination.
++  if (reason == DownloadConfirmationReason::PREFERENCE) {
+     ShowFilePickerWithUserTakeover(
+         download, GetTargetContentUri(suggested_path), std::move(callback));
+     return;
+@@ -1827,7 +1828,30 @@ void ChromeDownloadManagerDelegate::ShowFilePickerWithUserTakeover(
+       },
+       weak_ptr_factory_.GetWeakPtr(), download->GetGuid(), suggested_path);
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_ANDROID)
++  if (profile_->IsOffTheRecord() && !IsDownloadSystemFileDialogEnabled()) {
++    // The legacy location dialog also warned that the file would remain on
++    // the device after leaving Incognito. Keep that confirmation on phones.
++    RequestIncognitoWarningConfirmation(
++        content::DownloadItemUtils::GetWebContents(download),
++        base::BindOnce(
++            [](base::OnceCallback<void(
++                   DownloadTargetDeterminerDelegate::ConfirmationCallback,
++                   bool)> show_picker,
++               DownloadTargetDeterminerDelegate::ConfirmationCallback callback,
++               bool accepted) {
++              if (accepted) {
++                std::move(show_picker).Run(std::move(callback),
++                                           /*should_cancel=*/false);
++              } else {
++                std::move(callback).Run(DownloadConfirmationResult::CANCELED,
++                                        ui::SelectedFileInfo());
++              }
++            },
++            std::move(trigger_user_takeover), std::move(callback)));
++    return;
++  }
++#else
+   if (base::FeatureList::IsEnabled(
+           actor::kGlicDeferDownloadFilePickerToUserTakeover)) {
+     if (actor::ExecutionEngine* execution_engine =
+@@ -1906,8 +1930,9 @@ void ChromeDownloadManagerDelegate::GenerateUniqueFileNameDone(
+         (download->GetTargetDisposition() ==
+          download::DownloadItem::TARGET_DISPOSITION_PROMPT) &&
+         IsDownloadSaveAsContextMenuEnabled();
+-    if (download_prefs_->PromptForDownload() || is_save_as_enabled) {
+-      if (IsDownloadSystemFileDialogEnabled()) {
++    const bool ask_for_location = download_prefs_->PromptForDownload();
++    if (ask_for_location || is_save_as_enabled) {
++      if (ask_for_location || IsDownloadSystemFileDialogEnabled()) {
+         if (download) {
+           ShowFilePickerWithUserTakeover(
+               download, GetTargetContentUri(target_path), std::move(callback));
+diff --git a/chrome/browser/download/download_prefs.cc b/chrome/browser/download/download_prefs.cc
+index 05a009d7a5f..7c31d16b972 100644
+--- a/chrome/browser/download/download_prefs.cc
++++ b/chrome/browser/download/download_prefs.cc
+@@ -382,12 +382,9 @@ void DownloadPrefs::RegisterProfilePrefs(
+   registry->RegisterBooleanPref(prefs::kOpenPdfDownloadInSystemReader, false);
+ #endif
+ #if BUILDFLAG(IS_ANDROID)
+-  DownloadPromptStatus download_prompt_status =
+-      DownloadPromptStatus::SHOW_INITIAL;
+-
+   registry->RegisterIntegerPref(
+       prefs::kPromptForDownloadAndroid,
+-      static_cast<int>(download_prompt_status),
++      static_cast<int>(DownloadPromptStatus::DONT_SHOW),
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+ 
+   registry->RegisterBooleanPref(prefs::kShowMissingSdCardErrorAndroid, true);
+@@ -479,11 +476,9 @@ bool DownloadPrefs::PromptForDownload() const {
+   if (prompt_for_download_.IsManaged())
+     return prompt_for_download_.GetValue();
+ 
+-  // Return the Android prompt for download status when not using the OS file
+-  // picker. As long as they haven't indicated in preferences they do not want
+-  // the dialog shown, show the dialog.
+-  return *prompt_for_download_android_ !=
+-         static_cast<int>(DownloadPromptStatus::DONT_SHOW);
++  // The legacy SHOW_INITIAL value does not count as opting in.
++  return *prompt_for_download_android_ ==
++         static_cast<int>(DownloadPromptStatus::SHOW_PREFERENCE);
+ #else
+   return *prompt_for_download_;
+ #endif
+diff --git a/chrome/browser/download/download_prefs_unittest.cc b/chrome/browser/download/download_prefs_unittest.cc
+index 45bc9f4cda1..c43d2b5f2a0 100644
+--- a/chrome/browser/download/download_prefs_unittest.cc
++++ b/chrome/browser/download/download_prefs_unittest.cc
+@@ -74,11 +74,18 @@ TEST(DownloadPrefsTest, RegisterPrefs) {
+ #if BUILDFLAG(IS_ANDROID)
+   // Download prompt prefs should be registered correctly.
+   histogram_tester.ExpectBucketCount("MobileDownload.DownloadPromptStatus",
+-                                     DownloadPromptStatus::SHOW_INITIAL, 1);
++                                     DownloadPromptStatus::DONT_SHOW, 1);
+   int prompt_status = profile.GetTestingPrefService()->GetInteger(
+       prefs::kPromptForDownloadAndroid);
+   EXPECT_EQ(prompt_status,
+-            static_cast<int>(DownloadPromptStatus::SHOW_INITIAL));
++            static_cast<int>(DownloadPromptStatus::DONT_SHOW));
++  EXPECT_FALSE(prefs.PromptForDownload());
++
++  // Profiles created before the opt-in setting may still store SHOW_INITIAL.
++  profile.GetPrefs()->SetInteger(
++      prefs::kPromptForDownloadAndroid,
++      static_cast<int>(DownloadPromptStatus::SHOW_INITIAL));
++  EXPECT_FALSE(prefs.PromptForDownload());
+ #endif  // BUILDFLAG(IS_ANDROID)
+ }
+ 
+@@ -698,9 +705,7 @@ TEST(DownloadPrefsTest, PromptForDownload_AndroidDesktopSystemFileDialog) {
+   TestingProfile profile;
+   DownloadPrefs prefs(&profile);
+ 
+-  // Even though kPromptForDownloadAndroid defaults to SHOW_INITIAL,
+-  // PromptForDownload() should default to false (from
+-  // prefs::kPromptForDownload).
++  // The system dialog on desktop defaults to off via kPromptForDownload.
+   EXPECT_FALSE(prefs.PromptForDownload());
+ 
+   profile.GetPrefs()->SetBoolean(prefs::kPromptForDownload, true);

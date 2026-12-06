@@ -1,0 +1,74 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/Icon.astro';
+import { device, release, repositoryUrl, releasesConfigured } from '../data/release';
+import '../styles/releases.css';
+---
+
+<BaseLayout page="releases">
+  <a class="release-back" href="index.html" data-release-back>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m10 5-7 7 7 7M3 12h17"></path>
+    </svg>
+    Back to Aeri
+  </a>
+  <h1>Release notes</h1>
+
+  {release ? <>
+    <article class="build-log" aria-labelledby="build-version">
+      <header class="build-stamp">
+        <h2 id="build-version">{release.prerelease ? 'Pre-release ' : ''}{release.version}</h2>
+        <time datetime={release.published}>{release.publishedLabel}</time>
+      </header>
+      <div class="build-summary">
+        <a class="download-link" data-download href={release.download_url}>
+          <Icon name="download" />Download Android APK
+        </a>
+        <p><a href={release.release_url}>View release on GitHub</a></p>
+      </div>
+      <dl class="file-specs">
+        <div><dt>Device</dt><dd>{device.architecture} · Android {device.minAndroid} or later</dd></div>
+        <div><dt>File size</dt><dd>{release.sizeLabel} <small>({release.size_bytes.toLocaleString('en-GB')} bytes)</small></dd></div>
+        <div><dt>Package</dt><dd><code>org.aeribrowser</code></dd></div>
+      </dl>
+    </article>
+    {release.notes && <section class="build-section" aria-labelledby="changes">
+      <h2 id="changes">What changed</h2>
+      <p class="release-body">{release.notes}</p>
+    </section>}
+  </> : <section class="build-section" aria-labelledby="release-status">
+    <h2 id="release-status">Android releases</h2>
+    <div>
+      <p>{releasesConfigured ? 'The first stable APK will appear here when it is published.' : 'Release downloads are unavailable in this local preview.'}</p>
+      <p><a href={`${repositoryUrl}/releases`}>Releases on GitHub</a></p>
+    </div>
+  </section>}
+  <section class="build-section" aria-labelledby="install">
+    <h2 id="install">Installation</h2>
+    <ol class="release-steps">
+      <li>Download the APK and open it on your phone.</li>
+      <li>If Android asks for permission, allow your browser or file manager to install the app.</li>
+      <li>Tap Install. On your first launch, choose your search engine, language and appearance.</li>
+    </ol>
+  </section>
+  {release && <section class="build-section" aria-labelledby="checksum">
+    <h2 id="checksum">Verify the download</h2>
+    <div>
+      <p>Compare your file’s SHA-256 checksum with this value.</p>
+      <p class="file-digest"><code>{release.sha256}</code></p>
+    </div>
+  </section>}
+  <section class="build-section" aria-labelledby="ai-details">
+    <h2 id="ai-details">Compatibility</h2>
+    <dl class="requirements">
+      <div><dt>Passkeys</dt><dd>External providers require Android 14 or later.</dd></div>
+      <div><dt>On-device AI</dt><dd>Requires Android AICore on a compatible phone.</dd></div>
+      <div><dt>ChatGPT</dt><dd>Requires an eligible account and an internet connection.</dd></div>
+    </dl>
+  </section>
+  <details class="release-credits">
+    <summary>Screenshot credits</summary>
+    <p>Articles shown in Aeri include <a href="https://en.wikipedia.org/wiki/The_Great_Wave_off_Kanagawa">The Great Wave off Kanagawa</a> and <a href="https://en.wikipedia.org/wiki/The_Starry_Night">The Starry Night</a>. Article text by Wikipedia contributors, available under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+  </details>
+</BaseLayout>

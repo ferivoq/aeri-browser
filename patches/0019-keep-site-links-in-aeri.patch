@@ -1,0 +1,46 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabDelegateFactory.java b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabDelegateFactory.java
+index 45faf65f2c0..ba32f7fd30c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabDelegateFactory.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/customtabs/CustomTabDelegateFactory.java
+@@ -139,6 +139,7 @@ public class CustomTabDelegateFactory implements TabDelegateFactory {
+         @Override
+         public boolean shouldDisableExternalIntentRequestsForUrl(
+                 ExternalNavigationParams params, Intent intent) {
++            if (super.shouldDisableExternalIntentRequestsForUrl(params, intent)) return true;
+             if (shouldSelfNavigationLaunchAsMultipleTask(params)) {
+                 return false;
+             }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
+index 783966d3601..6dcc434be66 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
+@@ -29,6 +29,7 @@ import org.chromium.base.PackageManagerUtils;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriSitePolicy;
+ import org.chromium.chrome.browser.ChromeTabbedActivity2;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.actor.ActorKeyedServiceFactory;
+@@ -156,7 +157,20 @@ public class ExternalNavigationDelegateImpl implements ExternalNavigationDelegat
+     @Override
+     public boolean shouldDisableExternalIntentRequestsForUrl(
+             ExternalNavigationParams params, Intent intent) {
+-        return false;
++        Context context = getAvailableContext();
++        boolean incognito = isIncognito();
++        if (AeriSitePolicy.keepsLinks(context, params.getUrl(), incognito)
++                || AeriSitePolicy.keepsLinks(context, params.getReferrerUrl(), incognito)) {
++            return true;
++        }
++        String data = intent.getDataString();
++        if (data != null && AeriSitePolicy.keepsLinks(context, new GURL(data), incognito)) {
++            return true;
++        }
++        WebContents contents = getWebContents();
++        return params.isRendererInitiated()
++                && contents != null
++                && AeriSitePolicy.keepsLinks(context, contents.getLastCommittedUrl(), incognito);
+     }
+ 
+     @Override

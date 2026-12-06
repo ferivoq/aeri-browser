@@ -1,0 +1,703 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+index f86cf7a03b8..23bdbdeba54 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -98,6 +98,7 @@ import org.chromium.chrome.browser.about_settings.AboutChromeSettings;
+ import org.chromium.chrome.browser.actor.ActorMetrics;
+ import org.chromium.chrome.browser.actor.ActorUtils;
+ import org.chromium.chrome.browser.actor.pip.ActorPictureInPictureController;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.app.appmenu.AppMenuPropertiesDelegateImpl;
+ import org.chromium.chrome.browser.app.download.DownloadMessageUiDelegate;
+ import org.chromium.chrome.browser.app.metrics.LaunchCauseMetrics;
+@@ -258,6 +259,7 @@ import org.chromium.chrome.browser.ui.system.StatusBarColorController;
+ import org.chromium.chrome.browser.webapps.AppInstallMenuHandler;
+ import org.chromium.components.bookmarks.BookmarkId;
+ import org.chromium.components.browser_ui.modaldialog.AppModalPresenter;
++import org.chromium.components.browser_ui.modaldialog.ModalDialogView;
+ import org.chromium.components.browser_ui.util.motion.MotionEventInfo;
+ import org.chromium.components.browser_ui.widget.MenuOrKeyboardActionController;
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+@@ -2278,6 +2280,9 @@ public abstract class ChromeActivity extends AsyncInitializationActivity
+ 
+     @Override
+     protected ModalDialogManager createModalDialogManager() {
++        if (AeriPopupStyle.enabled(this)) {
++            ModalDialogView.setSurfaceStyler(AeriPopupStyle::styleModal);
++        }
+         var edgeToEdgeStateProvider = getEdgeToEdgeStateProvider();
+         assumeNonNull(edgeToEdgeStateProvider);
+         return new ModalDialogManager(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerImpl.java
+index f181be75bf6..eb39816655e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerImpl.java
+@@ -75,6 +75,7 @@ import org.chromium.chrome.browser.theme.ToolbarThemeColorProvider;
+ import org.chromium.chrome.browser.toolbar.ControlContainer;
+ import org.chromium.chrome.browser.toolbar.bottom.ScrollingBottomViewSceneLayer;
+ import org.chromium.chrome.browser.toolbar.top.TopToolbarOverlayCoordinator;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeBottomChinSceneLayer;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeTopScalpSceneLayer;
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+@@ -217,8 +218,12 @@ public class LayoutManagerImpl
+ 
+         @Override
+         public void willAddTab(Tab tab, @TabLaunchType int type) {
+-            // Open the new tab
+-            if (TabLaunchTypeUtils.shouldSkipTabCreatingAnimation(type)) {
++            // Aeri owns the tab controls. The long-press animation draws Chromium's switcher.
++            boolean aeriLinkTab =
++                    BottomBarConfigUtils.isAeriToolbarEnabled(mContext)
++                            && (type == TabLaunchType.FROM_LONGPRESS_FOREGROUND
++                                    || TabLaunchTypeUtils.isLongpressBackgroundLaunch(type));
++            if (TabLaunchTypeUtils.shouldSkipTabCreatingAnimation(type) || aeriLinkTab) {
+                 return;
+             }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchCaptionControl.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchCaptionControl.java
+index e597f2c61c9..2e34407712f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchCaptionControl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchCaptionControl.java
+@@ -17,6 +17,7 @@ import androidx.annotation.Px;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanelAnimation;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanelTextViewInflater;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -193,6 +194,9 @@ public class ContextualSearchCaptionControl extends OverlayPanelTextViewInflater
+ 
+         View view = assumeNonNull(getView());
+         mCaption = view.findViewById(R.id.contextual_search_caption);
++        if (mCaption != null && AeriPopupStyle.enabled(view.getContext())) {
++            mCaption.setTextColor(AeriPopupStyle.secondary(view.getContext()));
++        }
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchContextControl.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchContextControl.java
+index 2923a6b5323..352816d9752 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchContextControl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchContextControl.java
+@@ -16,6 +16,7 @@ import androidx.annotation.Px;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanel;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanelRepaddingTextView;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -80,6 +81,10 @@ public class ContextualSearchContextControl extends OverlayPanelRepaddingTextVie
+         View view = assumeNonNull(getView());
+         mSelectedText = view.findViewById(R.id.selected_text);
+         mEndText = view.findViewById(R.id.surrounding_text_end);
++        if (AeriPopupStyle.enabled(view.getContext())) {
++            assumeNonNull(mSelectedText).setTextColor(AeriPopupStyle.foreground(view.getContext()));
++            assumeNonNull(mEndText).setTextColor(AeriPopupStyle.secondary(view.getContext()));
++        }
+     }
+ 
+     /**
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchPanel.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchPanel.java
+index d25f684a05b..b607b51834f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchPanel.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchPanel.java
+@@ -25,6 +25,7 @@ import org.chromium.build.annotations.Initializer;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.browser_controls.BottomControlsStacker;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsStateProvider;
+ import org.chromium.chrome.browser.compositor.CompositorViewHolder;
+@@ -76,6 +77,40 @@ import java.util.function.Supplier;
+  */
+ @NullMarked
+ public class ContextualSearchPanel extends OverlayPanel implements SideUiObserver {
++    @Override
++    public int getBarBackgroundColor() {
++        return AeriPopupStyle.enabled(mContext)
++                ? AeriPopupStyle.surface(mContext)
++                : super.getBarBackgroundColor();
++    }
++
++    @Override
++    public int getIconColor() {
++        return AeriPopupStyle.enabled(mContext)
++                ? AeriPopupStyle.foreground(mContext)
++                : super.getIconColor();
++    }
++
++    @Override
++    public int getDragHandlebarColor() {
++        return AeriPopupStyle.enabled(mContext)
++                ? AeriPopupStyle.secondary(mContext)
++                : super.getDragHandlebarColor();
++    }
++
++    @Override
++    public int getSeparatorLineColor() {
++        return AeriPopupStyle.enabled(mContext)
++                ? AeriPopupStyle.separator(mContext)
++                : super.getSeparatorLineColor();
++    }
++
++    @Override
++    public int getProgressBarColor() {
++        return AeriPopupStyle.enabled(mContext)
++                ? AeriPopupStyle.accent(mContext)
++                : super.getProgressBarColor();
++    }
+     /** Allows controls that appear in this panel to call back with requests or notifications. */
+     interface ContextualSearchPanelSectionHost {
+         /** Returns the current Y position of the panel section. */
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchTermControl.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchTermControl.java
+index d18b632cfa5..2197b40c2e8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchTermControl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/overlay_panel/contextualsearch/ContextualSearchTermControl.java
+@@ -16,6 +16,7 @@ import androidx.annotation.Px;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanel;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanelTextViewInflater;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -92,6 +93,9 @@ public class ContextualSearchTermControl extends OverlayPanelTextViewInflater {
+ 
+         View view = assumeNonNull(getView());
+         mSearchTerm = view.findViewById(R.id.contextual_search_term);
++        if (mSearchTerm != null && AeriPopupStyle.enabled(view.getContext())) {
++            mSearchTerm.setTextColor(AeriPopupStyle.foreground(view.getContext()));
++        }
+     }
+ 
+     // ========================================================================================
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+index 44274b0b8f1..60538d0b7fa 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -49,6 +49,7 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.KeyboardShortcuts;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.bookmarks.BookmarkUtils;
+ import org.chromium.chrome.browser.contextmenu.ChromeContextMenuItem.Item;
+ import org.chromium.chrome.browser.contextmenu.ContextMenuCoordinator.ContextMenuItemType;
+@@ -651,6 +652,7 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+             }
+         }
+         if (mParams.isAnchor()) {
++            boolean useAeriMenu = AeriPopupStyle.enabled(mContext);
+             ModelList linkGroup = new ModelList();
+             if (areMandatoryFlowsCompleted(getProfile())
+                     && !isEmptyUrl(mParams.getUrl())
+@@ -659,10 +661,12 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                     boolean isIncognitoForced = IncognitoUtils.isIncognitoModeForced(getProfile());
+                     ListItem openInNewTabItem =
+                             createManagedListItem(Item.OPEN_IN_NEW_TAB, isIncognitoForced);
+-                    ListItem openInNewTabInGroupItem =
+-                            createManagedListItem(Item.OPEN_IN_NEW_TAB_IN_GROUP, isIncognitoForced);
+                     linkGroup.add(openInNewTabItem);
+-                    linkGroup.add(openInNewTabInGroupItem);
++                    if (!useAeriMenu) {
++                        linkGroup.add(
++                                createManagedListItem(
++                                        Item.OPEN_IN_NEW_TAB_IN_GROUP, isIncognitoForced));
++                    }
+                     if (!mItemDelegate.isIncognito()
+                             && mItemDelegate.isIncognitoSupported()
+                             && !shouldOpenIncognitoAsWindow()) {
+@@ -684,7 +688,7 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                     if (mItemDelegate.supportsOpenInNewTab()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB));
+                     }
+-                    if (mItemDelegate.supportsOpenInNewTabInGroup()) {
++                    if (!useAeriMenu && mItemDelegate.supportsOpenInNewTabInGroup()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_NEW_TAB_IN_GROUP));
+                     }
+                     if (!mItemDelegate.isIncognito()
+@@ -767,7 +771,8 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                                 ContextualCustomActionType.COUNT);
+                     }
+                 }
+-                if (!mParams.isImage()
++                if (!useAeriMenu
++                        && !mParams.isImage()
+                         && BookmarkUtils.isReadingListSupported(mParams.getLinkUrl())
+                         && (mMode != ContextMenuMode.THIN_WEB_VIEW
+                                 || mItemDelegate.supportsReadLater())) {
+diff --git a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
+index 25d897c1d38..818b0d29a4c 100644
+--- a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
++++ b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogView.java
+@@ -52,6 +52,24 @@ import java.util.Set;
+ /** Generic dialog view for app modal or tab modal alert dialogs. */
+ @NullMarked
+ public class ModalDialogView extends BoundedLinearLayout implements View.OnClickListener {
++    private static @Nullable Callback<ViewGroup> sSurfaceStyler;
++    private boolean mStylePending;
++
++    /** Installs the browser embedder's styling for shared app and tab dialogs. */
++    public static void setSurfaceStyler(Callback<ViewGroup> styler) {
++        sSurfaceStyler = styler;
++    }
++
++    void requestEmbedderStyle() {
++        if (sSurfaceStyler == null || mStylePending) return;
++        mStylePending = true;
++        post(
++                () -> {
++                    mStylePending = false;
++                    var styler = sSurfaceStyler;
++                    if (styler != null) styler.onResult(this);
++                });
++    }
+     private static final String TAG_PREFIX = "ModalDialogViewButton";
+     static final int NOT_SPECIFIED = -1;
+ 
+diff --git a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogViewBinder.java b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogViewBinder.java
+index 3404caa581e..7c43a9f4a68 100644
+--- a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogViewBinder.java
++++ b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/ModalDialogViewBinder.java
+@@ -193,6 +193,7 @@ public class ModalDialogViewBinder
+         } else {
+             assert false : "Unhandled property detected in ModalDialogViewBinder!";
+         }
++        view.requestEmbedderStyle();
+     }
+ 
+     /**
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
+index 8b2868f8a53..637881fd84e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
+@@ -6,14 +6,22 @@ package org.chromium.chrome.browser.contextmenu;
+ 
+ import static org.chromium.build.NullUtil.assertNonNull;
+ import static org.chromium.build.NullUtil.assumeNonNull;
++import static org.chromium.chrome.browser.contextmenu.ContextMenuItemWithIconButtonProperties.END_BUTTON_CONTENT_DESC;
++import static org.chromium.chrome.browser.contextmenu.ContextMenuItemWithIconButtonProperties.END_BUTTON_IMAGE;
++import static org.chromium.chrome.browser.contextmenu.ContextMenuItemWithIconButtonProperties.END_BUTTON_MENU_ID;
+ import static org.chromium.ui.listmenu.ListMenuItemProperties.CLICK_LISTENER;
++import static org.chromium.ui.listmenu.ListMenuItemProperties.ENABLED;
+ import static org.chromium.ui.listmenu.ListMenuItemProperties.MENU_ITEM_ID;
++import static org.chromium.ui.listmenu.ListMenuItemProperties.TITLE;
++import static org.chromium.ui.listmenu.ListMenuItemProperties.TITLE_ID;
++import static org.chromium.ui.listmenu.ListMenuSubmenuItemProperties.SUBMENU_PROVIDER;
+ 
+ import android.app.Activity;
+ import android.graphics.Rect;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewStub;
++import android.webkit.URLUtil;
+ import android.widget.FrameLayout;
+ 
+ import androidx.annotation.IntDef;
+@@ -26,6 +34,9 @@ import org.chromium.build.annotations.Initializer;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriLinkMenu;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
++import org.chromium.chrome.browser.aeri.AeriUi.Icon;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
+ import org.chromium.components.browser_ui.widget.ContextMenuDialog;
+@@ -82,7 +93,8 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+     private WebContents mWebContents;
+     private WebContentsObserver mWebContentsObserver;
+     private @Nullable ContextMenuChipController mChipController;
+-    private ContextMenuHeaderCoordinator mHeaderCoordinator;
++    private @Nullable AeriLinkMenu mAeriLinkMenu;
++    private @Nullable ContextMenuHeaderCoordinator mHeaderCoordinator;
+     private ContextMenuParams mParams;
+     private Runnable mOnMenuClosed;
+     private boolean mUsePopupWindow;
+@@ -168,8 +180,16 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+             final Runnable onMenuClosed,
+             @Nullable ChipDelegate chipDelegate) {
+         mParams = params;
++        mWebContents = webContents;
+         mOnMenuClosed = onMenuClosed;
+ 
++        if (AeriPopupStyle.enabled(mActivity)
++                && (params.isAnchor() || params.isImage())
++                && !ContextMenuUtils.isMouseOrHighlightPopup(params)
++                && showAeriLinkMenu(webContents, params, items, onItemClicked, onMenuShown)) {
++            return;
++        }
++
+         final boolean isDragDropEnabled = ContextMenuUtils.isDragDropEnabled(mActivity);
+         mUsePopupWindow = isDragDropEnabled || ContextMenuUtils.isMouseOrHighlightPopup(params);
+ 
+@@ -261,8 +281,7 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+                     dismissDialogs();
+                 });
+ 
+-        mWebContents = webContents;
+-        mHeaderCoordinator =
++        var headerCoordinator =
+                 new ContextMenuHeaderCoordinator(
+                         mActivity,
+                         params,
+@@ -270,9 +289,10 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+                         mWebContents,
+                         mNativeDelegate,
+                         mIsCustomItemPresent);
++        mHeaderCoordinator = headerCoordinator;
+         ContextMenuMediator mediator =
+                 new ContextMenuMediator(
+-                        mActivity, mHeaderCoordinator, onItemClicked, this::dismiss);
++                        mActivity, headerCoordinator, onItemClicked, this::dismiss);
+ 
+         // The Integer here specifies the {@link ListItemType}.
+         ModelList listItems =
+@@ -287,6 +307,7 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+         ModelListAdapter adapter = createAdapter(listItems);
+ 
+         ContextMenuListView listView = menu.findViewById(R.id.context_menu_list_view);
++        AeriPopupStyle.styleMenu(menu, listView);
+         listView.setAdapter(adapter);
+ 
+         listView.setItemsCanFocus(true);
+@@ -310,18 +331,7 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+                         /* headerModelList= */ null,
+                         listItems));
+ 
+-        mWebContentsObserver =
+-                new WebContentsObserver(mWebContents) {
+-                    @Override
+-                    public void navigationEntryCommitted(LoadCommittedDetails details) {
+-                        dismissDialogs();
+-                    }
+-
+-                    @Override
+-                    public void onVisibilityChanged(@Visibility int visibility) {
+-                        if (visibility != Visibility.VISIBLE) dismissDialogs();
+-                    }
+-                };
++        observeWebContents(mWebContents);
+ 
+         dialog.show();
+ 
+@@ -375,6 +385,7 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+         ModelListAdapter adapter = createAdapter(listItems);
+ 
+         ContextMenuListView listView = menu.findViewById(R.id.context_menu_list_view);
++        AeriPopupStyle.styleMenu(menu, listView);
+         listView.setIsFlyout(true);
+         listView.setAdapter(adapter);
+         listView.setItemsCanFocus(true);
+@@ -487,7 +498,121 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+         return dialog;
+     }
+ 
++    private boolean showAeriLinkMenu(
++            WebContents webContents,
++            ContextMenuParams params,
++            List<ModelList> items,
++            Callback<Integer> onItemClicked,
++            Runnable onMenuShown) {
++        var groups = new ArrayList<List<AeriLinkMenu.Action>>();
++        for (ModelList group : items) {
++            var actions = new ArrayList<AeriLinkMenu.Action>();
++            addAeriLinkActions(group, actions);
++            if (!actions.isEmpty()) groups.add(actions);
++        }
++        if (groups.isEmpty()) return false;
++        boolean image = params.isImage();
++        var url = params.isAnchor() ? params.getLinkUrl() : params.getSrcUrl();
++        String title = image ? params.getTitleText() : params.getLinkText();
++        if (image && title.trim().isEmpty() && !params.getSrcUrl().getHost().isEmpty()) {
++            title = URLUtil.guessFileName(params.getSrcUrl().getSpec(), null, null);
++        }
++        // Use the canonical destination and omit user credentials from the menu header.
++        var address = url.getHost().isEmpty()
++                ? url.getScheme() : url.getHost() + url.getPath();
++        var menu = new AeriLinkMenu(
++                mActivity,
++                title,
++                address,
++                image,
++                groups,
++                onItemClicked,
++                onMenuShown,
++                () -> {
++                    mAeriLinkMenu = null;
++                    dismissDialogs();
++                    mOnMenuClosed.run();
++                });
++        mAeriLinkMenu = menu;
++        observeWebContents(webContents);
++        menu.show();
++        if (image) {
++            int size = mActivity.getResources().getDimensionPixelSize(
++                    R.dimen.context_menu_header_image_max_size);
++            mNativeDelegate.retrieveImageForContextMenu(size, size, menu::setImageThumbnail);
++        }
++        return true;
++    }
++
++    private void addAeriLinkActions(
++            Iterable<ListItem> items, List<AeriLinkMenu.Action> actions) {
++        for (ListItem item : items) {
++            var model = item.model;
++            if (model.containsKey(SUBMENU_PROVIDER)) {
++                addAeriLinkActions(model.get(SUBMENU_PROVIDER).get(), actions);
++            }
++            if (!model.containsKey(MENU_ITEM_ID)) continue;
++            int id = model.get(MENU_ITEM_ID);
++            CharSequence label = model.containsKey(TITLE) ? model.get(TITLE) : null;
++            if (label == null && model.containsKey(TITLE_ID) && model.get(TITLE_ID) != 0) {
++                label = mActivity.getText(model.get(TITLE_ID));
++            }
++            if (id == 0 || label == null) continue;
++            actions.add(new AeriLinkMenu.Action(
++                    id,
++                    label,
++                    getAeriLinkIcon(id),
++                    !model.containsKey(ENABLED) || model.get(ENABLED),
++                    model.containsKey(END_BUTTON_MENU_ID) ? model.get(END_BUTTON_MENU_ID) : 0,
++                    model.containsKey(END_BUTTON_CONTENT_DESC) ? model.get(END_BUTTON_CONTENT_DESC) : null,
++                    model.containsKey(END_BUTTON_IMAGE) ? model.get(END_BUTTON_IMAGE) : null));
++        }
++    }
++
++    private static Icon getAeriLinkIcon(int id) {
++        if (id == R.id.contextmenu_open_in_incognito_tab
++                || id == R.id.contextmenu_open_in_chrome_incognito_tab
++                || id == R.id.contextmenu_open_in_incognito_window) {
++            return Icon.EYES;
++        }
++        if (id == R.id.contextmenu_open_in_new_tab
++                || id == R.id.contextmenu_open_image_in_new_tab
++                || id == R.id.contextmenu_open_in_new_tab_in_group
++                || id == R.id.contextmenu_open_in_new_chrome_tab) {
++            return Icon.TABS;
++        }
++        if (id == R.id.contextmenu_share_link || id == R.id.contextmenu_share_image) return Icon.SHARE;
++        if (id == R.id.contextmenu_save_link_as || id == R.id.contextmenu_save_image) return Icon.DOWNLOAD;
++        if (id == R.id.contextmenu_open_in_ephemeral_tab) return Icon.FIND;
++        if (id == R.id.contextmenu_open_image_in_ephemeral_tab) return Icon.IMAGE;
++        if (id == R.id.contextmenu_copy_image || id == R.id.contextmenu_copy_link_address
++                || id == R.id.contextmenu_copy_link_text) return Icon.COPY;
++        if (id == R.id.contextmenu_search_by_image
++                || id == R.id.contextmenu_search_image_with_google_lens) return Icon.SEARCH;
++        return Icon.LINK;
++    }
++
++    private void observeWebContents(WebContents webContents) {
++        mWebContentsObserver =
++                new WebContentsObserver(webContents) {
++                    @Override
++                    public void navigationEntryCommitted(LoadCommittedDetails details) {
++                        dismissDialogs();
++                    }
++
++                    @Override
++                    public void onVisibilityChanged(@Visibility int visibility) {
++                        if (visibility != Visibility.VISIBLE) dismissDialogs();
++                    }
++                };
++    }
++
+     private void dismissDialogs() {
++        var linkMenu = mAeriLinkMenu;
++        if (linkMenu != null) {
++            mAeriLinkMenu = null;
++            linkMenu.dismiss();
++        }
+         if (mWebContentsObserver != null) {
+             mWebContentsObserver.observe(null);
+         }
+@@ -576,7 +701,7 @@ public class ContextMenuCoordinator implements ContextMenuUi, FlyoutHandler<Cont
+     }
+ 
+     public ContextMenuHeaderCoordinator getHeaderCoordinatorForTest() {
+-        return mHeaderCoordinator;
++        return assumeNonNull(mHeaderCoordinator);
+     }
+ 
+     public List<ContextMenuListView> getListViewsForTest() {
+diff --git a/chrome/browser/ui/android/ephemeraltab/BUILD.gn b/chrome/browser/ui/android/ephemeraltab/BUILD.gn
+index c8f826a84c1..10ab40bfd4a 100644
+--- a/chrome/browser/ui/android/ephemeraltab/BUILD.gn
++++ b/chrome/browser/ui/android/ephemeraltab/BUILD.gn
+@@ -16,6 +16,7 @@ android_library("java") {
+     ":java_resources",
+     "//base:base_java",
+     "//base/version_info/android:version_constants_java",
++    "//chrome/browser/aeri/android:java",
+     "//chrome/browser/actor/android:java",
+     "//chrome/browser/android/content:java",
+     "//chrome/browser/feature_engagement:java",
+diff --git a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
+index 0b94d3ea9a4..dad07ad5c44 100644
+--- a/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
++++ b/chrome/browser/ui/android/ephemeraltab/java/src/org/chromium/chrome/browser/ephemeraltab/EphemeralTabSheetContent.java
+@@ -5,6 +5,9 @@
+ package org.chromium.chrome.browser.ephemeraltab;
+ 
+ import android.content.Context;
++import android.content.res.ColorStateList;
++import android.graphics.Color;
++import android.graphics.Typeface;
+ import android.graphics.drawable.Drawable;
+ import android.view.LayoutInflater;
+ import android.view.View;
+@@ -25,6 +28,8 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+ import org.chromium.build.annotations.EnsuresNonNull;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
++import org.chromium.chrome.browser.aeri.AeriUi.Icon;
+ import org.chromium.chrome.browser.share.ShareDelegate;
+ import org.chromium.chrome.browser.share.ShareDelegateSupplier;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent;
+@@ -53,9 +58,12 @@ import org.chromium.url.GURL;
+  * Represents ephemeral tab content and the toolbar, which can be included inside the bottom sheet.
+  */
+ @NullMarked
+-public class EphemeralTabSheetContent implements BottomSheetContent {
++public class EphemeralTabSheetContent
++        implements BottomSheetContent, AeriPopupStyle.BarCoveringSheet {
+     private static final BottomSheetType BOTTOM_SHEET_TYPE =
+             new BottomSheetType.Builder().setUserInitiated(true).build();
++    private static final BottomSheetType AERI_SHEET_TYPE =
++            new BottomSheetType.Builder().setUserInitiated(true).setModal(true).build();
+ 
+     /**
+      * The base duration of the settling animation of the sheet. 218 ms is a spec for material
+@@ -67,6 +75,7 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+     private static final float FULL_HEIGHT_RATIO = 0.9f;
+ 
+     private final Context mContext;
++    private final boolean mStyleForAeri;
+     private final Runnable mOpenNewTabCallback;
+     private final Runnable mToolbarClickCallback;
+     private final Runnable mCloseButtonCallback;
+@@ -107,6 +116,7 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+             Callback<ViewGroup> onToolbarCreatedCallback,
+             @Nullable ContextMenuPopulatorFactory contextMenuPopulatorFactory) {
+         mContext = context;
++        mStyleForAeri = AeriPopupStyle.enabled(context);
+         mOpenNewTabCallback = openNewTabCallback;
+         mToolbarClickCallback = toolbarClickCallback;
+         mCloseButtonCallback = closeButtonCallback;
+@@ -172,6 +182,12 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+                         new FrameLayout.LayoutParams(
+                                 ViewGroup.LayoutParams.MATCH_PARENT, maxSheetHeight));
+         mSheetContentView.addView(mThinWebView.getView());
++        if (mStyleForAeri) {
++            mSheetContentView.setBackground(AeriPopupStyle.previewHeader(mContext));
++            View preview = mThinWebView.getView();
++            preview.setBackground(AeriPopupStyle.previewFrame(mContext));
++            preview.setClipToOutline(true);
++        }
+     }
+ 
+     private void createToolbarView(int maxViewHeight) {
+@@ -192,6 +208,7 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+ 
+         mFaviconView = mToolbarView.findViewById(R.id.favicon);
+         mCurrentFavicon = mFaviconView.getDrawable();
++        if (mStyleForAeri) styleAeriToolbar(openInNewTabButton);
+ 
+         mOnToolbarCreatedCallback.onResult(mToolbarView);
+         final ViewTreeObserver observer = mToolbarView.getViewTreeObserver();
+@@ -217,15 +234,35 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+ 
+         ViewGroup.LayoutParams layoutParams = mThinWebView.getView().getLayoutParams();
+         int toolbarHeight = getToolbarHeight();
+-        layoutParams.height = getMaxSheetHeight(maxViewHeight) - toolbarHeight;
+-        mSheetContentView.setPadding(0, toolbarHeight, 0, 0);
++        int inset = mStyleForAeri ? AeriPopupStyle.previewInset(mContext) : 0;
++        layoutParams.height = Math.max(0, getMaxSheetHeight(maxViewHeight) - toolbarHeight - inset);
++        mSheetContentView.setPadding(inset, toolbarHeight, inset, inset);
+         ViewUtils.requestLayout(mSheetContentView, "EphemeralTabSheetContent.updateContentHeight");
+     }
+ 
+     private int getToolbarHeight() {
+         int shadowHeight =
+                 mContext.getResources().getDimensionPixelSize(R.dimen.action_bar_shadow_height);
+-        return mToolbarView.getHeight() - shadowHeight;
++        return mToolbarView.getHeight() - (mStyleForAeri ? 0 : shadowHeight);
++    }
++
++    private void styleAeriToolbar(ImageView openInNewTabButton) {
++        mToolbarView.setBackground(AeriPopupStyle.previewHeader(mContext));
++        mShadow.setVisibility(View.GONE);
++        TextView title = mToolbarView.findViewById(R.id.title);
++        title.setTextColor(AeriPopupStyle.foreground(mContext));
++        title.setTypeface(title.getTypeface(), Typeface.BOLD);
++        TextView origin = mToolbarView.findViewById(R.id.origin);
++        origin.setTextColor(AeriPopupStyle.secondary(mContext));
++        ImageView security = mToolbarView.findViewById(R.id.security_icon);
++        security.setImageTintList(ColorStateList.valueOf(AeriPopupStyle.secondary(mContext)));
++        ImageView handle = mToolbarView.findViewById(R.id.drag_handlebar);
++        handle.setImageTintList(ColorStateList.valueOf(AeriPopupStyle.secondary(mContext)));
++        ProgressBar progress = mToolbarView.findViewById(R.id.progress_bar);
++        progress.setProgressTintList(ColorStateList.valueOf(AeriPopupStyle.accent(mContext)));
++        AeriPopupStyle.previewButton(openInNewTabButton, Icon.TABS, mOpenNewTabCallback);
++        AeriPopupStyle.previewButton(mToolbarView.findViewById(R.id.close),
++                Icon.CLOSE, mCloseButtonCallback);
+     }
+ 
+     private int getMaxSheetHeight(int maxViewHeight) {
+@@ -315,7 +352,32 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+ 
+     @Override
+     public boolean hasSolidBackgroundColor() {
+-        return false;
++        return mStyleForAeri;
++    }
++
++    @Override
++    public int getSheetBackgroundColorOverride() {
++        return mStyleForAeri ? AeriPopupStyle.surface(mContext) : Color.TRANSPARENT;
++    }
++
++    @Override
++    public @Nullable OpeningAnimation getOpeningAnimation() {
++        return mStyleForAeri ? AeriPopupStyle.previewOpening() : null;
++    }
++
++    @Override
++    public boolean coversBottomControls() {
++        return mStyleForAeri;
++    }
++
++    @Override
++    public boolean shouldKeepBrowserControlsVisible() {
++        return !mStyleForAeri;
++    }
++
++    @Override
++    public boolean supportsPredictiveBackDismissal() {
++        return mStyleForAeri;
+     }
+ 
+     @Nullable
+@@ -339,7 +401,7 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+ 
+     @Override
+     public BottomSheetType getSheetType() {
+-        return BOTTOM_SHEET_TYPE;
++        return mStyleForAeri ? AERI_SHEET_TYPE : BOTTOM_SHEET_TYPE;
+     }
+ 
+     @Override
+@@ -370,7 +432,7 @@ public class EphemeralTabSheetContent implements BottomSheetContent {
+ 
+     @Override
+     public NonNullObservableSupplier<Boolean> getBackPressStateChangedSupplier() {
+-        return ObservableSuppliers.alwaysTrue();
++        return mStyleForAeri ? ObservableSuppliers.alwaysFalse() : ObservableSuppliers.alwaysTrue();
+     }
+ 
+     @Override

@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+  sync|hooks|build|test-adapter|build-aeri|build-aeri-debug|build-aeri-release) action=$1 ;;
+  *) echo "Usage: $0 {sync|hooks|build|test-adapter|build-aeri|build-aeri-debug|build-aeri-release}" >&2; exit 2 ;;
+esac
+if [[ $# != 1 ]]; then
+  echo "Usage: $0 {sync|hooks|build|test-adapter|build-aeri|build-aeri-debug|build-aeri-release}" >&2
+  exit 2
+fi
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+state="$root/.aeri"
+if [[ "$root" == *[[:space:]]* ]]; then
+  echo "Chromium needs a workspace path without whitespace." >&2
+  exit 1
+fi
+if [[ "$(realpath -m -- "$state")" != "$state" ]]; then
+  echo "Place .aeri directly in the workspace so builds stay on the same disk." >&2
+  exit 1
+fi
+mkdir -p -- "$state"/{tmp,cache/{cipd,gsutil,vpython},xdg/{cache,config,data,state,runtime}}
+chmod 700 "$state/xdg/runtime"
+
+export TMPDIR="$state/tmp" TMP="$state/tmp" TEMP="$state/tmp"
+export XDG_CACHE_HOME="$state/xdg/cache" XDG_CONFIG_HOME="$state/xdg/config"
+export XDG_DATA_HOME="$state/xdg/data" XDG_STATE_HOME="$state/xdg/state"
+export XDG_RUNTIME_DIR="$state/xdg/runtime"
+export CIPD_CACHE_DIR="$state/cache/cipd" VPYTHON_VIRTUALENV_ROOT="$state/cache/vpython"
+export DEPOT_TOOLS_UPDATE=0 DEPOT_TOOLS_METRICS=0 GIT_TERMINAL_PROMPT=0
+export PATH="$state/depot_tools:$PATH"
+
+test_mount=()
+if [[ "$action" == test-adapter ]]; then
+  rules=build/config/android/internal_rules.gni
+  test_tree="$(mktemp -d -- "$TMPDIR/aeri-test.XXXXXXXX")"
+  trap 'rm -rf -- "$test_tree"' EXIT
+  mkdir -p "$test_tree/${rules%/*}"
+  git -C "$test_tree" init -q
+  git -C "$state/upstream/src" show "HEAD:$rules" >"$test_tree/$rules"
+  git -C "$test_tree" apply "$root/patches/0001-allow-aeri-kotlin.patch"
+  test_mount=(--ro-bind "$test_tree/$rules" "$state/upstream/src/$rules")
+fi
+
+# Make ordinary filesystems read-only and map hardcoded /tmp writes to the build workspace.
+bwrap --ro-bind / / --bind "$root" "$root" --bind "$TMPDIR" /tmp "${test_mount[@]}" \
+  --dev /dev --proc /proc --chdir "$root" -- \
+  flock -n "$state/operation.lock" bash -s -- "$action" "$root" <<'CHROMIUM'
+set -euo pipefail
+action=$1
+root=$2
+state="$root/.aeri"
+checkout="$state/upstream"
+src="$checkout/src"
+tools="$state/depot_tools"
+chromium_url=https://chromium.googlesource.com/chromium/src.git
+tools_url=https://chromium.googlesource.com/chromium/tools/depot_tools.git
+source "$root/chromium.lock"
+
+# gsutil uses ~/.gsutil by default even when XDG_CACHE_HOME is set.
+export BOTO_CONFIG="$state/xdg/config/boto"
+unset BOTO_PATH
+printf '[GSUtil]\nstate_dir = %s\n' "$state/cache/gsutil" >"$BOTO_CONFIG"
+
+check_revision() {
+  local directory=$1 revision=$2
+  if [[ "$(git -C "$directory" rev-parse HEAD)" != "$revision" ]]; then
+    echo "Expected commit $revision in $directory. Preserve or move the existing checkout before changing the pin." >&2
+    exit 1
+  fi
+}
+
+if [[ "$action" == sync ]]; then
+  if [[ ! -d "$tools/.git" ]]; then
+    git init -- "$tools"
+  fi
+  if ! git -C "$tools" rev-parse --verify HEAD >/dev/null 2>&1; then
+    git -C "$tools" fetch --depth=1 "$tools_url" "$DEPOT_TOOLS_REVISION"
+    git -C "$tools" checkout --detach FETCH_HEAD
+  fi
+fi
+check_revision "$tools" "$DEPOT_TOOLS_REVISION"
+if [[ ! -s "$tools/python3_bin_reldir.txt" ]]; then
+  "$tools/ensure_bootstrap"
+  test -s "$tools/python3_bin_reldir.txt"
+fi
+
+if [[ "$action" == sync ]]; then
+  mkdir -p -- "$checkout"
+  if [[ ! -d "$src/.git" ]]; then
+    git clone --depth=1 --single-branch --branch "$CHROMIUM_VERSION" "$chromium_url" "$src"
+  fi
+  check_revision "$src" "$CHROMIUM_REVISION"
+  cd -- "$checkout"
+  if [[ ! -f .gclient ]]; then
+    cat > .gclient <<GCLIENT
+solutions = [{"name": "src", "url": "$chromium_url", "managed": False}]
+target_os = ["linux", "android"]
+cache_dir = None
+GCLIENT
+  fi
+  gclient sync --no-history --nohooks --jobs=12 --revision "src@$CHROMIUM_REVISION"
+  check_revision "$src" "$CHROMIUM_REVISION"
+  exit
+fi
+
+check_revision "$src" "$CHROMIUM_REVISION"
+cd -- "$src"
+if [[ "$action" == hooks ]]; then
+  exec gclient runhooks
+fi
+
+out=out/AndroidArm64
+args="$(cat "$root/build/android-arm64.gn")"
+if [[ "$action" == test-adapter || "$action" == build-aeri* ]]; then
+  product="$root/product/chrome/browser/aeri"
+  product_link="$src/chrome/browser/aeri"
+  if [[ ! -e "$product_link" && ! -L "$product_link" ]]; then
+    ln -sr -- "$product" "$product_link"
+  fi
+  if [[ "$(realpath -- "$product_link")" != "$product" ]]; then
+    echo "Expected $product_link to point to $product." >&2
+    exit 1
+  fi
+fi
+
+if [[ "$action" == test-adapter ]]; then
+  out=out/AeriAdapter
+  gn gen "$out" --root-target=//chrome/browser/aeri/android --args="$args"
+  autoninja -C "$out" chrome/browser/aeri/android:aeri_browser_junit_tests
+  exec "$out/bin/run_aeri_browser_junit_tests"
+fi
+
+patches=(
+  "$root/patches/0001-allow-aeri-kotlin.patch"
+  "$root/patches/0002-wire-aeri-controller.patch"
+  "$root/patches/0003-brand-development-apk.patch"
+  "$root/patches/0004-integrate-aeri-toolbar.patch"
+  "$root/patches/0005-capture-live-aeri-previews.patch"
+  "$root/patches/0006-animate-predictive-sheet-back.patch"
+  "$root/patches/0007-style-aeri-feedback.patch"
+  "$root/patches/0008-style-aeri-downloads.patch"
+  "$root/patches/0009-filter-aeri-requests.patch"
+  "$root/patches/0010-share-aicore-initialization.patch"
+  "$root/patches/0011-style-browser-popups.patch"
+  "$root/patches/0012-open-aeri-ai-native-pages.patch"
+  "$root/patches/0013-preserve-web-and-reader-ui.patch"
+  "$root/patches/0014-disable-aeri-telemetry-uploads.patch"
+  "$root/patches/0015-read-structured-site-permissions.patch"
+  "$root/patches/0016-style-aeri-error-pages.patch"
+  "$root/patches/0017-keep-browser-navigation-in-aeri.patch"
+  "$root/patches/0018-open-aeri-download-settings.patch"
+  "$root/patches/0019-keep-site-links-in-aeri.patch"
+  "$root/patches/0020-site-dark-appearance.patch"
+  "$root/patches/0021-ask-before-opening-app-links.patch"
+  "$root/patches/0022-aeri-external-passkeys.patch"
+  "$root/patches/0023-support-aeri-public-package.patch"
+  "$root/patches/0024-preserve-chromium-engine-version.patch"
+  "$root/patches/0025-include-aeri-license.patch"
+)
+artifact="$state/apks/Chromium-$CHROMIUM_VERSION-arm64.apk"
+if [[ "$action" == build-aeri* ]]; then
+  # Unwind a copy in reverse order: a later patch can change an earlier patch's
+  # context, making independent reverse checks incorrectly report it missing.
+  aeri_patch_tree="$(mktemp -d -- "$TMPDIR/aeri-patches.XXXXXXXX")"
+  trap 'rm -rf -- "$aeri_patch_tree"' EXIT
+  python3 - "$src" "$aeri_patch_tree" "${patches[@]}" <<'COPY_PATCH_FILES'
+from pathlib import Path
+import re
+import shutil
+import sys
+
+source, target = map(Path, sys.argv[1:3])
+paths = set()
+for patch in sys.argv[3:]:
+    for match in re.finditer(r"^diff --git a/(.+) b/(.+)$", Path(patch).read_text(), re.M):
+        paths.update(match.groups())
+for name in paths:
+    original = source / name
+    if original.is_file():
+        for variant in ("reverse", "pending"):
+            copy = target / variant / name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, copy)
+COPY_PATCH_FILES
+  # Git otherwise discovers the enclosing Aeri repository and can silently
+  # skip patches whose paths are outside these temporary subdirectories.
+  git -C "$aeri_patch_tree/reverse" init -q
+  git -C "$aeri_patch_tree/pending" init -q
+  pending_patches=()
+  for ((aeri_patch_index=${#patches[@]}-1; aeri_patch_index>=0; aeri_patch_index--)); do
+    patch="${patches[$aeri_patch_index]}"
+    if git -C "$aeri_patch_tree/reverse" apply --reverse --check "$patch" 2>/dev/null; then
+      git -C "$aeri_patch_tree/reverse" apply --reverse "$patch"
+    else
+      pending_patches=("$patch" "${pending_patches[@]}")
+    fi
+  done
+  # Validate the whole ordered operation before touching the real checkout.
+  if (( ${#pending_patches[@]} )); then
+    for patch in "${pending_patches[@]}"; do
+      git -C "$aeri_patch_tree/pending" apply --check "$patch"
+      git -C "$aeri_patch_tree/pending" apply "$patch"
+    done
+    for patch in "${pending_patches[@]}"; do
+      git apply "$patch"
+    done
+  fi
+  rm -rf -- "$aeri_patch_tree"
+  trap - EXIT
+  package=org.aeribrowser.dev
+  if [[ "$action" == build-aeri-release ]]; then
+    source "$root/build/release.version"
+    [[ "$AERI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$AERI_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+    package=org.aeribrowser
+    args+=$'\n'"aeri_release_version_name = \"$AERI_VERSION\""
+    args+=$'\n'"aeri_release_version_code = \"$AERI_VERSION_CODE\""
+    args+=$'\ngenerate_about_credits = true\naeri_include_license = true'
+  fi
+  args+=$'\n'"chrome_public_manifest_package = \"$package\""
+  args+=$'\nuse_official_google_api_keys = false'
+  artifact="$state/apks/Aeri-$CHROMIUM_VERSION-arm64.apk"
+  if [[ "$action" != build-aeri-debug ]]; then
+    out=out/AeriArm64
+    args=${args/is_debug = true/is_debug = false}
+    args+=$'\ndcheck_always_on = false\nenable_java_asserts = false'
+  else
+    artifact="$state/apks/Aeri-debug-$CHROMIUM_VERSION-arm64.apk"
+  fi
+  if [[ "$action" == build-aeri-release ]]; then
+    # Chromium signs its staging output with a public test key. Publish only
+    # the independently signed and checked output of tools/sign-release.
+    artifact="$state/apks/Aeri-$AERI_VERSION-arm64.staging.apk"
+  fi
+else
+  git apply --check "${patches[@]}"
+fi
+
+gn gen "$out" --args="$args"
+autoninja -C "$out" chrome_public_apk
+apk="$out/apks/ChromePublic.apk"
+test -s "$apk"
+mkdir -p -- "$state/apks"
+staging_apk="$(mktemp "$artifact.XXXXXXXX")"
+trap 'rm -f -- "$staging_apk"' EXIT
+cp -- "$apk" "$staging_apk"
+mv -f -- "$staging_apk" "$artifact"
+printf 'APK at %s\n' "$artifact"
+CHROMIUM

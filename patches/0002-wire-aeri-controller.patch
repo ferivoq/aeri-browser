@@ -1,0 +1,1748 @@
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 31655cd2751..7a88970fbff 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -327,6 +327,7 @@ if (_is_default_toolchain) {
+       "//chrome/android/webapk/libs/common:splash_java",
+       "//chrome/android/webapk/libs/runtime_library:webapk_service_aidl_java",
+       "//chrome/browser/accessibility/hierarchysnapshotter/android:java",
++      "//chrome/browser/aeri/android:java",
+       "//chrome/browser/android/browserservices/intents:java",
+       "//chrome/browser/android/browserservices/metrics:java",
+       "//chrome/browser/android/browserservices/verification:java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
+index 22c4c3cbffa..0d636ed030a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java
+@@ -107,6 +107,7 @@ class TabbedNavigationBarColorController
+     private @Nullable ChangeObserver mEdgeToEdgeChangeObserver;
+     private @Nullable Tab mActiveTab;
+     private @Nullable @ColorInt Integer mBottomAttachedUiColor;
++    private @Nullable @ColorInt Integer mAeriFoldColor;
+     private boolean mForceShowDivider;
+     private boolean mOverviewMode;
+     private @Nullable ValueAnimator mNavbarColorTransitionAnimation;
+@@ -480,7 +481,13 @@ class TabbedNavigationBarColorController
+         updateNavigationBarColor();
+     }
+ 
++    void setAeriFoldColor(@ColorInt @Nullable Integer color) {
++        mAeriFoldColor = color;
++        updateNavigationBarColor(mForceShowDivider, /* disableAnimation= */ true);
++    }
++
+     private @ColorInt int getNavigationBarColor(boolean forceDarkNavigationBar) {
++        if (mAeriFoldColor != null) return mAeriFoldColor;
+         if (mOverviewMode && mOverviewColorSupplier.get() != null) {
+             return mOverviewColorSupplier.get();
+         } else if (useBottomAttachedUiColor()) {
+@@ -497,6 +504,7 @@ class TabbedNavigationBarColorController
+     @VisibleForTesting
+     @ColorInt
+     int getNavigationBarDividerColor(boolean forceDarkNavigationBar, boolean forceShowDivider) {
++        if (mAeriFoldColor != null) return mAeriFoldColor;
+         if (mOverviewMode && mOverviewColorSupplier.get() != null) {
+             return mOverviewColorSupplier.get();
+         } else if (!forceShowDivider && useBottomAttachedUiColor()) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+index ea194325965..43e59bf80f4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedRootUiCoordinator.java
+@@ -1754,6 +1754,12 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+         return scrimManager;
+     }
+ 
++    public void setAeriFoldNavigationBarColor(@ColorInt @Nullable Integer color) {
++        if (mSystemUiCoordinator == null) return;
++        var controller = mSystemUiCoordinator.getNavigationBarColorController();
++        if (controller != null) controller.setAeriFoldColor(color);
++    }
++
+     @SuppressLint("NewApi")
+     private void onNavBarScrimColorChanged(@ColorInt int color) {
+         // When drawing edge to edge, scrim already draws over the nav bar region.
+@@ -3112,7 +3118,8 @@ public class TabbedRootUiCoordinator extends RootUiCoordinator {
+                 new NotificationPermissionController(
+                         mWindowAndroid, rationaleUIDelegateSupplier, profile);
+         NotificationPermissionController.attach(mWindowAndroid, mNotificationPermissionController);
+-        if (mNotificationPermissionController.requestPermissionIfNeeded(/* contextual= */ false)) {
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(mActivity)
++                && mNotificationPermissionController.requestPermissionIfNeeded(/* contextual= */ false)) {
+             return true;
+         }
+ 
+diff --git a/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java b/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java
+index 2db787ec0ed..ed6cc2ad448 100644
+--- a/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java
++++ b/chrome/browser/back_press/android/java/src/org/chromium/chrome/browser/back_press/MinimizeAppAndCloseTabBackPressHandler.java
+@@ -58,6 +58,7 @@ public class MinimizeAppAndCloseTabBackPressHandler
+     private final Predicate<Tab> mMinimizationShouldCloseTab;
+     private final Callback<@Nullable Tab> mSendToBackground;
+     private final Callback<Tab> mCloseTabUponMinimization;
++    private @Nullable Predicate<Tab> mCloseTabOnBack;
+     private final Callback<@Nullable Tab> mOnTabChanged = this::onTabChanged;
+     private final NullableObservableSupplier<Tab> mActivityTabSupplier;
+     private final boolean mUseSystemBack;
+@@ -163,6 +164,11 @@ public class MinimizeAppAndCloseTabBackPressHandler
+         onTabChanged(mActivityTabSupplier.get());
+     }
+ 
++    /** Lets the activity close one of its native pages with a specific return tab. */
++    public void setCloseTabOnBack(Predicate<Tab> closeTabOnBack) {
++        mCloseTabOnBack = closeTabOnBack;
++    }
++
+     @Override
+     public @BackPressResult int handleBackPress() {
+         Tab currentTab = mActivityTabSupplier.get();
+@@ -201,8 +207,10 @@ public class MinimizeAppAndCloseTabBackPressHandler
+             assumeNonNull(currentTab);
+             record(MinimizeAppAndCloseTabType.CLOSE_TAB);
+             recordTabClosureType(TabClosureType.WITHOUT_MINIMIZATION);
+-            WebContents webContents = currentTab.getWebContents();
+-            if (webContents != null) webContents.dispatchBeforeUnload(false);
++            if (mCloseTabOnBack == null || !mCloseTabOnBack.test(currentTab)) {
++                WebContents webContents = currentTab.getWebContents();
++                if (webContents != null) webContents.dispatchBeforeUnload(false);
++            }
+         }
+ 
+         return BackPressResult.SUCCESS;
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsCoordinator.java
+index 8547de9059d..b819121a141 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsCoordinator.java
+@@ -61,6 +61,9 @@ public class BottomControlsCoordinator implements BackPressHandler {
+         void setBottomControlsVisible(boolean isVisible);
+ 
+         default void setBottomControlsHeight(@Px int height) {}
++
++        /** Suppresses the captured texture while the content animates its Android view. */
++        default void setCompositedViewSuppressed(boolean suppressed) {}
+     }
+ 
+     /** The mediator that handles events from outside the bottom controls. */
+@@ -202,6 +205,11 @@ public class BottomControlsCoordinator implements BackPressHandler {
+                                 public void setBottomControlsHeight(@Px int height) {
+                                     mMediator.setBottomControlsHeight(height);
+                                 }
++
++                                @Override
++                                public void setCompositedViewSuppressed(boolean suppressed) {
++                                    mMediator.setCompositedViewSuppressed(suppressed);
++                                }
+                             },
+                             root::onModelTokenChange);
+                     mContentDelegateWrapper.set(contentDelegate);
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsMediator.java
+index d672a391c2a..9fc6c001081 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/bottom/BottomControlsMediator.java
+@@ -114,6 +114,7 @@ class BottomControlsMediator
+ 
+     /** The bottom controls visibility. */
+     private boolean mIsBottomControlsVisible;
++    private boolean mCompositedViewSuppressed;
+ 
+     /** The height of the bottom bar in pixels, not including the top shadow. */
+     private int mBottomControlsHeight;
+@@ -275,6 +276,12 @@ class BottomControlsMediator
+         mBottomControlsStacker.requestLayerUpdate(false);
+     }
+ 
++    void setCompositedViewSuppressed(boolean suppressed) {
++        if (mCompositedViewSuppressed == suppressed) return;
++        mCompositedViewSuppressed = suppressed;
++        updateCompositedTextureVisibility();
++    }
++
+     /** Clean up anything that needs to be when the bottom controls component is destroyed. */
+     void destroy() {
+         mCallbackController.destroy();
+@@ -410,12 +417,17 @@ class BottomControlsMediator
+      * changes.
+      */
+     private void updateCompositedViewVisibility() {
+-        final boolean isCompositedViewVisible = isCompositedViewVisible();
+-        mModel.set(BottomControlsProperties.COMPOSITED_VIEW_VISIBLE, isCompositedViewVisible);
++        updateCompositedTextureVisibility();
+         mBottomControlsStacker.requestLayerUpdate(false);
+         mModel.set(BottomControlsProperties.SHOW_SHADOW, shouldShowShadow());
+     }
+ 
++    private void updateCompositedTextureVisibility() {
++        mModel.set(
++                BottomControlsProperties.COMPOSITED_VIEW_VISIBLE,
++                isCompositedViewVisible() && !mCompositedViewSuppressed);
++    }
++
+     private int getAndroidViewHeight() {
+         return mBottomControlsHeight;
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 44e33fe8aa4..faa4e5cd2f7 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -22,6 +22,10 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ShortcutManager;
+ import android.content.res.Configuration;
++import android.graphics.Bitmap;
++import android.graphics.Color;
++import android.graphics.Rect;
++import android.graphics.RectF;
+ import android.net.Uri;
+ import android.os.BaseBundle;
+ import android.os.Build;
+@@ -29,12 +33,16 @@ import android.os.Bundle;
+ import android.os.PersistableBundle;
+ import android.os.SystemClock;
+ import android.provider.Browser;
++import android.speech.RecognizerIntent;
+ import android.text.TextUtils;
+ import android.text.format.DateUtils;
++import android.util.LruCache;
++import android.util.Size;
+ import android.util.Pair;
+ import android.view.KeyEvent;
+ import android.view.KeyboardShortcutGroup;
+ import android.view.Menu;
++import android.view.MotionEvent;
+ import android.view.View;
+ import android.view.View.OnClickListener;
+ import android.view.ViewConfiguration;
+@@ -48,6 +56,7 @@ import android.window.SystemOnBackInvokedCallbacks;
+ 
+ import androidx.annotation.IntDef;
+ import androidx.annotation.RequiresApi;
++import androidx.annotation.StringRes;
+ import androidx.annotation.VisibleForTesting;
+ import androidx.lifecycle.Lifecycle;
+ import androidx.lifecycle.LifecycleObserver;
+@@ -97,6 +106,16 @@ import org.chromium.chrome.browser.accessibility.settings.CaretBrowsingDialog;
+ import org.chromium.chrome.browser.actor.background_tabs.ActorTabStateHelper;
+ import org.chromium.chrome.browser.actor.foreground_service.ActorForegroundServiceController;
+ import org.chromium.chrome.browser.actor.notifications.ActorNotificationService;
++import org.chromium.chrome.browser.aeri.AeriAiTabs;
++import org.chromium.chrome.browser.aeri.AeriFeedback;
++import org.chromium.chrome.browser.aeri.AeriPageCapture;
++import org.chromium.chrome.browser.aeri.AeriReader;
++import org.chromium.chrome.browser.aeri.AeriSettingsActions;
++import org.chromium.chrome.browser.aeri.AeriInternalPages;
++import org.chromium.chrome.browser.aeri.AeriToolbar;
++import org.chromium.chrome.browser.aeri.AeriAppEntry;
++import org.chromium.chrome.browser.aeri.BrowserController;
++import org.chromium.chrome.browser.aeri.ChromiumBrowserController;
+ import org.chromium.chrome.browser.app.ChromeActivity;
+ import org.chromium.chrome.browser.app.appmenu.AppMenuPropertiesDelegateImpl;
+ import org.chromium.chrome.browser.app.metrics.LaunchCauseMetrics;
+@@ -122,9 +141,13 @@ import org.chromium.chrome.browser.bookmarks.BookmarkModel;
+ import org.chromium.chrome.browser.bookmarks.BookmarkOpenerImpl;
+ import org.chromium.chrome.browser.bookmarks.BookmarkPane;
+ import org.chromium.chrome.browser.bookmarks.BookmarkUtils;
++import org.chromium.chrome.browser.browsing_data.BrowsingDataBridge;
++import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
++import org.chromium.chrome.browser.browsing_data.TimePeriod;
+ import org.chromium.chrome.browser.bottombar.BottomBarEnabledChangeObserver;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsStateProvider;
+ import org.chromium.chrome.browser.browserservices.intents.WebappConstants;
++import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+ import org.chromium.chrome.browser.compositor.CompositorViewHolder;
+ import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChrome;
+ import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChromePhone;
+@@ -161,9 +184,12 @@ import org.chromium.chrome.browser.flags.ChromeSwitches;
+ import org.chromium.chrome.browser.gesturenav.NavigationSheet;
+ import org.chromium.chrome.browser.glic.GlicKeyedService;
+ import org.chromium.chrome.browser.glic.toolbar_button.GlicButtonDelegate;
++import org.chromium.chrome.browser.history.BrowsingHistoryBridge;
++import org.chromium.chrome.browser.history.HistoryItem;
+ import org.chromium.chrome.browser.history.HistoryManager;
+ import org.chromium.chrome.browser.history.HistoryManagerUtils;
+ import org.chromium.chrome.browser.history.HistoryPane;
++import org.chromium.chrome.browser.history.HistoryProvider;
+ import org.chromium.chrome.browser.history.HistoryTabHelper;
+ import org.chromium.chrome.browser.homepage.HomepageManager;
+ import org.chromium.chrome.browser.hub.DefaultPaneOrderController;
+@@ -238,7 +264,12 @@ import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.price_change.PriceChangeModuleBuilder;
+ import org.chromium.chrome.browser.price_tracking.PriceDropNotificationManagerFactory;
+ import org.chromium.chrome.browser.profiles.OtrProfileId;
++import org.chromium.chrome.browser.omnibox.OmniboxViewUtil;
++import org.chromium.chrome.browser.omnibox.suggestions.AutocompleteController;
++import org.chromium.chrome.browser.omnibox.suggestions.AutocompleteCoordinator;
++import org.chromium.chrome.browser.omnibox.suggestions.OmniboxLoadUrlParams;
+ import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
+ import org.chromium.chrome.browser.profiles.ProfileProvider;
+ import org.chromium.chrome.browser.quick_delete.QuickDeleteController;
+@@ -246,13 +277,17 @@ import org.chromium.chrome.browser.quick_delete.QuickDeleteControllerProvider;
+ import org.chromium.chrome.browser.quick_delete.QuickDeleteDelegateImpl;
+ import org.chromium.chrome.browser.quick_delete.QuickDeleteMetricsDelegate;
+ import org.chromium.chrome.browser.read_later.ReadingListBackPressHandler;
++import org.chromium.chrome.browser.reader_mode.ReaderModeTabUtils;
+ import org.chromium.chrome.browser.recent_tabs.CrossDevicePaneFactory;
+ import org.chromium.chrome.browser.recent_tabs.ForeignSessionHelper;
++import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBridge;
++import org.chromium.chrome.browser.recent_tabs.RecentlyClosedEntry;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedEntriesManager;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedEntriesManagerTrackerFactory;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedGroup;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedTab;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedWindow;
++import org.chromium.chrome.browser.recent_tabs.TabGroupContainer;
+ import org.chromium.chrome.browser.reengagement.ReengagementNotificationController;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubMagicStackBuilder;
+ import org.chromium.chrome.browser.search_engines.SearchEngineChoiceNotification;
+@@ -272,6 +307,8 @@ import org.chromium.chrome.browser.single_tab.SingleTabModuleBuilder;
+ import org.chromium.chrome.browser.survey.ChromeSurveyController;
+ import org.chromium.chrome.browser.sync.ui.SyncErrorMessage;
+ import org.chromium.chrome.browser.tab.RedirectHandlerTabHelper;
++import org.chromium.chrome.browser.signin.services.UnifiedConsentServiceBridge;
++import org.chromium.chrome.browser.tab.TabFavicon;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabArchiveSettings;
+ import org.chromium.chrome.browser.tab.TabArchiver;
+@@ -287,6 +324,7 @@ import org.chromium.chrome.browser.tab.TabLaunchTypeUtils;
+ import org.chromium.chrome.browser.tab.TabObscuringHandler;
+ import org.chromium.chrome.browser.tab.TabObserver;
+ import org.chromium.chrome.browser.tab.TabSelectionType;
++import org.chromium.chrome.browser.tab.TabUtils;
+ import org.chromium.chrome.browser.tab.tab_restore.HistoricalTabModelObserver;
+ import org.chromium.chrome.browser.tab_group_suggestion.GroupSuggestionsPromotionCoordinator;
+ import org.chromium.chrome.browser.tab_group_suggestion.SuggestionEventObserver;
+@@ -370,6 +408,9 @@ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey
+ import org.chromium.chrome.browser.ui.default_browser_promo.DefaultBrowserPromoUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.TransitiveTopInsetProvider;
++import org.chromium.chrome.browser.ui.favicon.FaviconHelper;
++import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
++import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityClient;
+ import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityExtras.IntentOrigin;
+ import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityExtras.ResolutionType;
+@@ -378,6 +419,7 @@ import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncCoor
+ import org.chromium.chrome.browser.ui.signin.SigninSurveyController;
+ import org.chromium.chrome.browser.ui.signin.account_picker.AccountPickerBottomSheetStrings;
+ import org.chromium.chrome.browser.ui.signin.history_sync.HistorySyncConfig;
++import org.chromium.chrome.browser.ui.system.StatusBarColorController;
+ import org.chromium.chrome.browser.ui.vertical_tabs.VerticalTabUtils;
+ import org.chromium.chrome.browser.ui.vertical_tabs.VerticalTabUtils.LayoutSwitchEntryPoint;
+ import org.chromium.chrome.browser.url_constants.ExtensionsUrlOverrideRegistry;
+@@ -390,12 +432,14 @@ import org.chromium.chrome.browser.util.ChromeAccessibilityUtil;
+ import org.chromium.chrome.browser.util.DefaultBrowserInfo;
+ import org.chromium.chrome.browser.xr.scenecore.XrModule;
+ import org.chromium.components.bookmarks.BookmarkId;
++import org.chromium.components.bookmarks.BookmarkItem;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+ import org.chromium.components.browser_ui.share.ShareParams;
+ import org.chromium.components.browser_ui.util.BrowserControlsVisibilityDelegate;
+ import org.chromium.components.browser_ui.util.ComposedBrowserControlsVisibilityDelegate;
+ import org.chromium.components.browser_ui.util.FirstDrawDetector;
+ import org.chromium.components.browser_ui.util.motion.MotionEventInfo;
++import org.chromium.components.browser_ui.accessibility.PageZoomUtils;
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+ import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulatorFactory;
+ import org.chromium.components.embedder_support.util.UrlConstants;
+@@ -405,7 +449,10 @@ import org.chromium.components.feature_engagement.EventConstants;
+ import org.chromium.components.feature_engagement.Tracker;
+ import org.chromium.components.messages.MessageDispatcher;
+ import org.chromium.components.messages.MessageDispatcherProvider;
++import org.chromium.components.metrics.OmniboxEventProtosIntDef.PageClassification;
+ import org.chromium.components.omnibox.AutocompleteInput;
++import org.chromium.components.omnibox.AutocompleteResult;
++import org.chromium.components.omnibox.AutocompleteStopReason;
+ import org.chromium.components.omnibox.OmniboxFocusReason;
+ import org.chromium.components.prefs.PrefChangeRegistrar;
+ import org.chromium.components.profile_metrics.BrowserProfileType;
+@@ -415,14 +462,18 @@ import org.chromium.components.tab_group_sync.SavedTabGroup;
+ import org.chromium.components.tab_group_sync.TabGroupSyncService;
+ import org.chromium.components.tab_group_sync.TabGroupUiActionHandler;
+ import org.chromium.components.user_prefs.UserPrefs;
++import org.chromium.components.web_distiller.core.WebDistillerUrlUtils;
+ import org.chromium.components.webapps.ShortcutSource;
++import org.chromium.content_public.browser.HostZoomMap;
+ import org.chromium.content_public.browser.LoadUrlParams;
++import org.chromium.content_public.browser.JavaScriptCallback;
+ import org.chromium.content_public.browser.NavigationHandle;
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.content_public.common.ContentSwitches;
+ import org.chromium.ui.base.ActivityWindowAndroid;
+ import org.chromium.ui.base.Clipboard;
+ import org.chromium.ui.base.DeviceFormFactor;
++import org.chromium.content_public.common.ResourceRequestBody;
+ import org.chromium.ui.base.PageTransition;
+ import org.chromium.ui.base.SelectFileDialog;
+ import org.chromium.ui.base.WindowAndroid;
+@@ -442,6 +493,9 @@ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.Comparator;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+@@ -670,6 +724,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+     private TabbedModeTabModelOrchestrator mTabModelOrchestrator;
+     private @Nullable PrefChangeRegistrar mPrefChangeRegistrar;
+     private TabModelSelectorBase mTabModelSelector;
++    private @Nullable ChromiumBrowserController mAeriBrowserController;
++    private boolean mAeriPinchConsumed;
++    private boolean mAeriFoldBackdrop;
++    private @Nullable Bundle mAeriSavedInstanceState;
++    private @Nullable String mAeriPendingShare;
++    private @Nullable Boolean mAeriPendingNewSearch;
++    private int mAeriSampledColor;
++    private int mAeriSampledTabId = Tab.INVALID_TAB_ID;
++    private @Nullable GURL mAeriSampledUrl;
+     private @Nullable TabModelSelectorObserver mTabModelSelectorObserver;
+     private @Nullable TabModelSelectorTabObserver mNavigationFinishedObserver;
+     private TabModelSelectorTabModelObserver mTabModelObserver;
+@@ -999,6 +1062,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                         private void closeIfNoTabsAndHomepageEnabled(
+                                 boolean isPendingClosure, boolean shouldRemoveWindowWithZeroTabs) {
+                             if (getTabModelSelector().getTotalTabCount() == 0) {
++                                if (BottomBarConfigUtils.isAeriToolbarEnabled(
++                                        ChromeTabbedActivity.this)) {
++                                    // Aeri displays its own Empty surface in this window.
++                                    return;
++                                }
+                                 if (shouldRemoveWindowWithZeroTabs) {
+                                     mMultiInstanceManager.closeChromeWindowIfEmpty(mWindowId);
+                                 } else if (HomepageManager.getInstance()
+@@ -1121,6 +1189,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+     }
+ 
+     private void showOpenInNewTabToast() {
++        if (BottomBarConfigUtils.isAeriToolbarEnabled(this)) {
++            showOptionalAeriNotification(
++                    R.string.open_in_new_tab_toast, SnackbarManager.DEFAULT_SNACKBAR_DURATION_MS);
++            return;
++        }
+         Toast toast = Toast.makeText(this, R.string.open_in_new_tab_toast, Toast.LENGTH_SHORT);
+         Runnable showToast =
+                 () -> {
+@@ -1708,6 +1781,46 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             }
+ 
+             super.finishNativeInitialization();
++            if (BottomBarConfigUtils.isAeriToolbarEnabled(this)) {
++                UnifiedConsentServiceBridge.setUrlKeyedAnonymizedDataCollectionEnabled(
++                        originalProfile, false);
++                var snackbarManager = getSnackbarManager();
++                snackbarManager.setViewStyler(AeriFeedback::styleSnackbar);
++                snackbarManager.setSuppressionPredicate(
++                        identifier -> switch (identifier) {
++                            case Snackbar.UMA_TAB_CLOSE_UNDO,
++                                    Snackbar.UMA_TAB_CLOSE_ALL_UNDO,
++                                    Snackbar.UMA_TAB_CLOSE_MULTIPLE_UNDO ->
++                                    AeriFeedback.hideOptionalToasts(this);
++                            default -> false;
++                        });
++            }
++            mAeriBrowserController =
++                    new ChromiumBrowserController(
++                            getTabModelSelector(),
++                            assertNonNull(getTabCreatorManagerSupplier().get()));
++            var aeriToolbarManager = getToolbarManager();
++            if (aeriToolbarManager != null) {
++                aeriToolbarManager.enableAeriToolbar(
++                        mAeriBrowserController,
++                        createAeriPageActions(),
++                        createAeriOverviewActions(mAeriBrowserController),
++                        createAeriSearchActions(originalProfile),
++                        createAeriSettingsActions(originalProfile),
++                        mAeriSavedInstanceState);
++            }
++            mAeriSavedInstanceState = null;
++            if (aeriToolbarManager != null) {
++                if (mAeriPendingShare != null) {
++                    aeriToolbarManager.showAeriShare(mAeriPendingShare);
++                    mAeriPendingShare = null;
++                } else if (mAeriPendingNewSearch != null) {
++                    aeriToolbarManager.requestAeriNewSearch(mAeriPendingNewSearch);
++                    mAeriPendingNewSearch = null;
++                } else if (IntentUtils.isMainIntentFromLauncher(getIntent())) {
++                    aeriToolbarManager.offerAeriSetup();
++                }
++            }
+ 
+             TabbedStartupCoordinator.onNativeInitialized(originalProfile);
+ 
+@@ -2006,6 +2119,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                 return;
+             }
+ 
++            if (BottomBarConfigUtils.isAeriToolbarEnabled(this)
++                    && !IntentHandler.wasIntentSenderChrome(intent)) {
++                AeriAppEntry.onExternalLink(this, intent);
++            }
+             super.onNewIntent(intent);
+ 
+             boolean shouldShowRegularOverviewMode =
+@@ -2034,6 +2151,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             }
+             super.onNewIntentWithNative(intent);
+ 
++            if (handleAeriShare(intent)) return;
++
+             if (!IntentHandler.shouldIgnoreIntent(intent, this, /* isCustomTab= */ false)) {
+                 maybeHandleOpenTabGroupIntent(intent);
+                 maybeHandleUrlIntent(intent);
+@@ -2046,6 +2165,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+             if (IntentUtils.isMainIntentFromLauncher(intent)) {
+                 logMainIntentBehavior(intent);
++                var toolbar = getToolbarManager();
++                if (toolbar != null) toolbar.offerAeriSetup();
+             }
+ 
+             if (CommandLine.getInstance().hasSwitch(ContentSwitches.ENABLE_TEST_INTENTS)) {
+@@ -2132,6 +2253,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         RecordUserAction.record("TabGroups.HubSearchTabGroupSuggestionClicked");
+     }
+ 
++    @Override
++    protected boolean requiresFirstRunToBeCompleted(Intent intent) {
++        return !BottomBarConfigUtils.isAeriToolbarEnabled(this)
++                && super.requiresFirstRunToBeCompleted(intent);
++    }
++
++    private boolean requestAeriNewSearch(boolean incognito) {
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)) return false;
++        var toolbar = getToolbarManager();
++        if (toolbar == null || !toolbar.requestAeriNewSearch(incognito)) {
++            mAeriPendingNewSearch = incognito;
++        }
++        return true;
++    }
++
++    private boolean handleAeriShare(Intent intent) {
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)
++                || !Intent.ACTION_SEND.equals(intent.getAction())
++                || !"text/plain".equals(intent.getType())) {
++            return false;
++        }
++        var text = IntentUtils.safeGetStringExtra(intent, Intent.EXTRA_TEXT);
++        if (text == null || text.isBlank()) return true;
++        var bounded = text.substring(0, Math.min(text.length(), 16_384));
++        var toolbar = getToolbarManager();
++        if (toolbar == null || !toolbar.showAeriShare(bounded)) mAeriPendingShare = bounded;
++        return true;
++    }
++
+     /**
+      * @param intent The received intent.
+      * @return Whether the Intent was successfully handled.
+@@ -2170,6 +2320,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                         getTabModelSelector(), getLayoutManager(), tabIdToBringToFront);
+             }
+         }
++        if (url != null && UrlUtilities.isNtpUrl(new GURL(url))
++                && tabIdToBringToFront == Tab.INVALID_TAB_ID && !hasTabWaitingForReparenting
++                && (tabOpenType == TabOpenType.OPEN_NEW_TAB
++                        || (tabOpenType == TabOpenType.OPEN_NEW_INCOGNITO_TAB
++                                && IntentHandler.wasIntentSenderChrome(intent)))
++                && requestAeriNewSearch(tabOpenType == TabOpenType.OPEN_NEW_INCOGNITO_TAB)) {
++            return true;
++        }
+         if (url == null
+                 && tabIdToBringToFront == Tab.INVALID_TAB_ID
+                 && !hasTabWaitingForReparenting) {
+@@ -2563,6 +2721,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         // process intents. Any subsequent intents are carried through onNewIntent.
+         try {
+             TraceEvent.begin("ChromeTabbedActivity.initializeState");
++            // Chrome may consume its startup bundle before finishNativeInitialization().
++            if (BottomBarConfigUtils.isAeriToolbarEnabled(this)) {
++                mAeriSavedInstanceState = getSavedInstanceState();
++            }
+ 
+             super.initializeState();
+             Log.i(TAG, "#initializeState");
+@@ -2725,7 +2887,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             }
+ 
+             if (getSavedInstanceState() == null && intent != null) {
+-                if (!shouldIgnoreIntent()) {
++                if (handleAeriShare(intent)) {
++                    isIntentWithEffect = true;
++                } else if (!shouldIgnoreIntent()) {
+                     isLaunchingDraggedTabOrGroup = maybeLaunchDraggedTabOrGroupInWindow(intent);
+                     // If launching tab or group drag was successful, ignore handling url intent.
+                     isIntentWithEffect =
+@@ -2822,8 +2986,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                 Tab currentTab = getActivityTab();
+                 boolean isTabNtp = isTabRegularNtp(currentTab);
+                 boolean isTabWebUiNtp = UrlOverrideUtils.isWebUiNtpOverrideEnabled();
+-                assumeNonNull(currentTab);
+-                if (isTabNtp && !currentTab.isNativePage() && !isTabWebUiNtp) {
++                if (currentTab != null && isTabNtp && !currentTab.isNativePage() && !isTabWebUiNtp) {
+                     // This will be a NTP, but the native page hasn't been created yet. Need to wait
+                     // for this to be created before allowing the toolbar to draw. The WebUI NTP is
+                     // not a native Tab, so we don't wait for it to be created, otherwise it hangs
+@@ -2945,12 +3108,16 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         } else {
+             url = homepageGurl.getSpec();
+         }
+-        getTabCreator(incognito).launchUrl(url, TabLaunchType.FROM_STARTUP);
+-        PartnerBrowserCustomizations.getInstance()
+-                .onCreateInitialTab(
+-                        url,
+-                        getLifecycleDispatcher(),
+-                        HomepageManager::getHomepageCharacterizationHelper);
++        // With no homepage to load, Aeri's Empty surface can start without a hidden NTP tab.
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)
++                || (!homepageGurl.isEmpty() && !UrlUtilities.isNtpUrl(homepageGurl))) {
++            getTabCreator(incognito).launchUrl(url, TabLaunchType.FROM_STARTUP);
++            PartnerBrowserCustomizations.getInstance()
++                    .onCreateInitialTab(
++                            url,
++                            getLifecycleDispatcher(),
++                            HomepageManager::getHomepageCharacterizationHelper);
++        }
+ 
+         // If we didn't call setInitialOverviewState() in onStartWithNative() because
+         // mPendingInitialTabCreation was true then do so now.
+@@ -3202,11 +3369,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                     if (fromAppWidget || fromLauncherShortcut) {
+                         // We are using the message introduced for quick action search widget
+                         // for both the widget and the launcher shortcut here.
+-                        Toast.makeText(
+-                                        ChromeTabbedActivity.this,
+-                                        R.string.incognito_not_available_message,
+-                                        Toast.LENGTH_LONG)
+-                                .show();
++                        if (!showAeriNotification(
++                                R.string.incognito_not_available_message,
++                                SnackbarManager.DEFAULT_SNACKBAR_DURATION_LONG_MS)) {
++                            Toast.makeText(
++                                            ChromeTabbedActivity.this,
++                                            R.string.incognito_not_available_message,
++                                            Toast.LENGTH_LONG)
++                                    .show();
++                        }
+                     } else {
+                         assert false : "Tried to open incognito tab while incognito disabled";
+                         Log.e(TAG, "Tried to open incognito tab while incognito disabled");
+@@ -4520,6 +4691,21 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             boolean fromMenu,
+             @Nullable Bundle menuItemData,
+             @Nullable MotionEventInfo triggeringMotion) {
++        if ((id == R.id.new_tab_menu_id || id == R.id.new_incognito_tab_menu_id)
++                && requestAeriNewSearch(id == R.id.new_incognito_tab_menu_id)) return true;
++        AeriInternalPages.@Nullable Destination destination = null;
++        if (id == R.id.preferences_id) {
++            destination = AeriInternalPages.Destination.SETTINGS;
++        } else if (id == R.id.all_bookmarks_menu_id) {
++            destination = AeriInternalPages.Destination.PINS;
++        } else if (id == R.id.open_history_menu_id) {
++            destination = AeriInternalPages.Destination.HISTORY;
++        }
++        if (destination != null) {
++            var toolbar = getToolbarManager();
++            if (toolbar != null && toolbar.openAeriInternalPage(destination)) return true;
++        }
++
+         final Tab currentTab = getActivityTab();
+         boolean currentTabIsNtp = isTabNtp(currentTab);
+         if (id == R.id.new_tab_menu_id) {
+@@ -5237,7 +5423,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             return true;
+         } else if (shouldCloseTab) {
+             MinimizeAppAndCloseTabBackPressHandler.record(MinimizeAppAndCloseTabType.CLOSE_TAB);
+-            if (webContents != null) webContents.dispatchBeforeUnload(false);
++            var nativePage = currentTab.getNativePage();
++            if (nativePage != null) nativePage.notifyHidingWithBack();
++            if (!closeAeriSummaryOnBack(currentTab) && webContents != null) {
++                webContents.dispatchBeforeUnload(false);
++            }
+             return true;
+         }
+         return false;
+@@ -5282,6 +5472,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                             this::minimizationShouldCloseTab,
+                             this::closeTabUponMinimization,
+                             this::sendToBackground);
++            mMinimizeAppAndCloseTabBackPressHandler.setCloseTabOnBack(this::closeAeriSummaryOnBack);
+             mBackPressManager.addHandler(
+                     mMinimizeAppAndCloseTabBackPressHandler,
+                     BackPressHandler.Type.MINIMIZE_APP_AND_CLOSE_TAB);
+@@ -5292,6 +5483,18 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         }
+     }
+ 
++    private boolean closeAeriSummaryOnBack(Tab tab) {
++        int sourceId = AeriAiTabs.summaryReturnTabId(tab);
++        if (sourceId == Tab.INVALID_TAB_ID || mTabModelSelector == null) return false;
++        TabModel model = mTabModelSelector.getModel(tab.isIncognito());
++        Tab source = model.getTabById(sourceId);
++        if (source == null || source.isClosing() || source.isDestroyed()) return false;
++        model.getTabRemover().closeTabs(
++                TabClosureParams.closeTab(tab).recommendedNextTab(source).allowUndo(false).build(),
++                /* allowDialog= */ false);
++        return true;
++    }
++
+     /**
+      * On Android 16+ (Baklava), registers {@link
+      * SystemOnBackInvokedCallbacks#moveTaskToBackCallback} at {@link
+@@ -5559,6 +5762,978 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         }
+     }
+ 
++    private AeriToolbar.SearchActions createAeriSearchActions(Profile originalProfile) {
++        return new AeriToolbar.SearchActions() {
++            @Override
++            public boolean navigate(
++                    String query, boolean newTab, BrowserController.BrowserMode mode, long eventTime) {
++                Tab currentTab = getTabModelSelector().getCurrentTab();
++                boolean incognito = mode == BrowserController.BrowserMode.INCOGNITO;
++                if (incognito && !isIncognitoAvailable()) return false;
++                boolean sameMode = incognito == getTabModelSelector().isIncognitoSelected();
++                var provider = getProfileProviderSupplier().get();
++                Profile profile = originalProfile;
++                if (incognito) {
++                    profile =
++                            currentTab != null && currentTab.isOffTheRecord()
++                                    ? currentTab.getProfile()
++                                    : provider == null ? null : provider.getOffTheRecordProfile(true);
++                }
++                if (profile == null || profile.isOffTheRecord() != incognito) return false;
++                var match = AutocompleteCoordinator.classify(
++                        profile, OmniboxViewUtil.sanitizeTextForPaste(query));
++                if (match == null || !match.getUrl().isValid()) return false;
++                String scheme = match.getUrl().getScheme();
++                if (Set.of("javascript", "data", "file", "content").contains(scheme)) return false;
++                var toolbar = getToolbarManager();
++                var params = new OmniboxLoadUrlParams.Builder(
++                                match.getUrl().getSpec(), match.getTransition())
++                        .setInputStartTimestamp(eventTime)
++                        .setOpenInNewTab(newTab)
++                        .setPostData(match.getPostData())
++                        .build();
++                var layout = mLayoutManager;
++                boolean animationsEnabled = layout != null && layout.animationsEnabled();
++                // The Aeri sheet owns the transition into the tab created by this navigation.
++                if (layout != null) layout.setEnableAnimations(false);
++                try {
++                    if (sameMode && !newTab && currentTab != null
++                            && UrlUtilities.isNtpUrl(currentTab.getUrl())
++                            && !currentTab.canGoBack()) {
++                        var loadParams = new LoadUrlParams(
++                                params.url, params.transitionType | PageTransition.FROM_ADDRESS_BAR);
++                        loadParams.setInputStartTimestamp(eventTime);
++                        loadParams.setShouldReplaceCurrentEntry(true);
++                        if (params.postData != null && params.postData.length != 0) {
++                            loadParams.setPostData(ResourceRequestBody.createFromBytes(params.postData));
++                        }
++                        currentTab.loadUrl(loadParams);
++                        return true;
++                    }
++                    if (sameMode) {
++                        if (toolbar != null && toolbar.loadAeriSearch(params)) return true;
++                        if (currentTab != null) return false;
++                    }
++                    var loadParams = new LoadUrlParams(
++                            params.url, params.transitionType | PageTransition.FROM_ADDRESS_BAR);
++                    loadParams.setInputStartTimestamp(eventTime);
++                    if (params.postData != null && params.postData.length != 0) {
++                        loadParams.setPostData(ResourceRequestBody.createFromBytes(params.postData));
++                    }
++                    return getTabCreator(incognito)
++                                   .createNewTab(loadParams, TabLaunchType.FROM_OMNIBOX, null)
++                            != null;
++                } finally {
++                    if (layout != null) layout.setEnableAnimations(animationsEnabled);
++                }
++            }
++
++            @Override
++            public List<AeriToolbar.Suggestion> bookmarks(String query) {
++                BookmarkModel model = BookmarkModel.getForProfile(originalProfile);
++                if (!model.isBookmarkModelLoaded()) return List.of();
++                var matches = new ArrayList<AeriToolbar.Suggestion>();
++                for (var id : model.searchBookmarks(query, 6)) {
++                    var item = model.getBookmarkById(id);
++                    if (item == null || item.isFolder() || !UrlUtilities.isHttpOrHttps(item.getUrl())) {
++                        continue;
++                    }
++                    matches.add(new AeriToolbar.Suggestion(
++                            item.getTitle(), item.getUrl().getSpec(), null, false));
++                }
++                return matches;
++            }
++
++            @Override
++            public void loadPins(Callback<List<AeriToolbar.Suggestion>> result) {
++                var model = BookmarkModel.getForProfile(originalProfile);
++                model.finishLoadingBookmarkModel(
++                        () -> {
++                            var items = getAeriBookmarks(model);
++                            items.sort(Comparator.comparingLong(BookmarkItem::getDateAdded).reversed());
++                            var pins = new LinkedHashMap<GURL, AeriToolbar.Suggestion>();
++                            var tab = getActivityTab();
++                            for (var item : items) {
++                                var url = item.getUrl();
++                                var icon =
++                                        tab != null
++                                                        && !tab.isOffTheRecord()
++                                                        && aeriPinUrl(tab).equals(url)
++                                                ? TabFavicon.getBitmap(tab)
++                                                : null;
++                                pins.putIfAbsent(
++                                        url,
++                                        new AeriToolbar.Suggestion(
++                                                item.getTitle().isBlank()
++                                                        ? url.getHost()
++                                                        : item.getTitle(),
++                                                url.getSpec(),
++                                                icon,
++                                                false));
++                            }
++                            result.onResult(List.copyOf(pins.values()));
++                        });
++            }
++
++            @Override
++            public AeriToolbar.@Nullable SuggestionSession createSuggestions(
++                    BrowserController.BrowserMode mode, AeriToolbar.SuggestionResults results) {
++                return mode == BrowserController.BrowserMode.INCOGNITO
++                        ? null : new AeriSuggestionSession(originalProfile, results);
++            }
++
++            @Override
++            public boolean isIncognitoAvailable() {
++                return IncognitoUtils.isIncognitoModeEnabled(originalProfile);
++            }
++
++            @Override
++            public boolean canRecognizeSpeech() {
++                var window = getWindowAndroid();
++                return window != null
++                        && window.canResolveActivity(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH));
++            }
++
++            @Override
++            public boolean recognizeSpeech(Callback<String> result) {
++                var window = getWindowAndroid();
++                if (window == null) return false;
++                var intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
++                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
++                return window.showIntent(intent, (code, data) -> {
++                    var spoken = code == Activity.RESULT_OK && data != null
++                            ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
++                            : null;
++                    result.onResult(spoken == null || spoken.isEmpty() ? "" : spoken.get(0));
++                }, null);
++            }
++        };
++    }
++
++    private AeriSettingsActions createAeriSettingsActions(Profile profile) {
++        return new AeriSettingsActions() {
++            @Override
++            public void loadEngines(Callback<AeriSettingsActions.Engines> result) {
++                var service = TemplateUrlServiceFactory.getForProfile(profile);
++                service.runWhenLoaded(
++                        () -> {
++                            var current = service.getDefaultSearchEngineTemplateUrl();
++                            var engines = new ArrayList<AeriSettingsActions.Engine>();
++                            for (var engine : service.getTemplateUrls()) {
++                                boolean selected =
++                                        current != null && engine.getId() == current.getId();
++                                if (selected || engine.getIsPrepopulatedOrProgramProvided()) {
++                                    engines.add(new AeriSettingsActions.Engine(
++                                            engine.getKeyword(), engine.getShortName(), selected));
++                                }
++                            }
++                            result.onResult(new AeriSettingsActions.Engines(
++                                    engines, service.isDefaultSearchManaged()));
++                        });
++            }
++
++            @Override
++            public void selectEngine(String keyword) {
++                var service = TemplateUrlServiceFactory.getForProfile(profile);
++                if (!service.isDefaultSearchManaged()) service.setSearchEngine(keyword);
++            }
++
++            @Override
++            public boolean canDeleteHistory() {
++                return UserPrefs.get(profile).getBoolean(Pref.ALLOW_DELETING_BROWSER_HISTORY);
++            }
++
++            @Override
++            public AeriSettingsActions.History createHistory(AeriSettingsActions.HistoryResults result) {
++                return new AeriHistorySession(profile, result);
++            }
++
++            @Override
++            public AeriSettingsActions.RecentlyClosed createRecentlyClosed(Runnable changed) {
++                return new AeriRecentlyClosedSession(
++                        profile, assumeNonNull(mTabModelSelector), changed);
++            }
++
++            @Override
++            public void clearHistory(Runnable done) {
++                if (!canDeleteHistory()) return;
++                BrowsingDataBridge.getForProfile(profile)
++                        .clearBrowsingData(
++                                done::run, new int[] {BrowsingDataType.HISTORY}, TimePeriod.ALL_TIME);
++            }
++
++            @Override
++            public boolean removePin(String address) {
++                var model = BookmarkModel.getForProfile(profile);
++                if (!model.isBookmarkModelLoaded() || !model.isEditBookmarksEnabled()) return false;
++                return removeAeriPin(model, new GURL(address));
++            }
++
++            @Override
++            public boolean renamePin(String address, String title) {
++                var model = BookmarkModel.getForProfile(profile);
++                if (!model.isBookmarkModelLoaded() || !model.isEditBookmarksEnabled()) return false;
++                var url = new GURL(address);
++                BookmarkItem newest = null;
++                for (var item : getAeriBookmarks(model)) {
++                    if (item.getUrl().equals(url)
++                            && (newest == null || item.getDateAdded() > newest.getDateAdded())) {
++                        newest = item;
++                    }
++                }
++                if (newest == null) return false;
++                model.setBookmarkTitle(newest.getId(), title);
++                return true;
++            }
++
++            @Override
++            public @Nullable List<String> importPins(List<AeriSettingsActions.Pin> pins) {
++                var model = BookmarkModel.getForProfile(profile);
++                if (!model.isBookmarkModelLoaded() || !model.isEditBookmarksEnabled()) return null;
++                var folder = model.getDefaultBookmarkFolder();
++                if (folder == null) return null;
++                var existing = new HashSet<GURL>();
++                for (var item : getAeriBookmarks(model)) existing.add(item.getUrl());
++                var added = new ArrayList<String>();
++                model.startGroupingUndos();
++                try {
++                    for (var pin : pins) {
++                        var url = new GURL(pin.getUrl());
++                        if (!url.isValid() || !UrlUtilities.isHttpOrHttps(url)
++                                || existing.contains(url)) {
++                            continue;
++                        }
++                        if (model.addBookmark(folder, 0, pin.getTitle(), url) != null) {
++                            existing.add(url);
++                            added.add(url.getSpec());
++                        }
++                    }
++                } finally {
++                    model.endGroupingUndos();
++                }
++                return added;
++            }
++
++            @Override
++            public boolean chooseFile(
++                    boolean export, boolean backup, AeriSettingsActions.PinsFileResult result) {
++                var window = getWindowAndroid();
++                if (window == null) return false;
++                var intent =
++                        new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
++                                .addCategory(Intent.CATEGORY_OPENABLE);
++                if (export) {
++                    intent.setType(backup ? "application/json" : "text/html")
++                            .putExtra(Intent.EXTRA_TITLE, backup ? "aeri-backup.json" : "aeri-pins.html");
++                } else {
++                    intent.setType("*/*").putExtra(
++                            Intent.EXTRA_MIME_TYPES,
++                            backup ? new String[] {"application/json", "text/plain", "application/octet-stream"}
++                                   : new String[] {"text/html", "text/plain"});
++                }
++                return window.showIntent(
++                        intent,
++                        (code, data) -> result.update(
++                                code == RESULT_OK && data != null ? data.getData() : null),
++                        null);
++            }
++        };
++    }
++
++    private static final class AeriRecentlyClosedSession
++            implements AeriSettingsActions.RecentlyClosed {
++        private static final int MAX_TABS = 25;
++
++        private final TabModelSelector mSelector;
++        private final TabModel mRegular;
++        private final RecentlyClosedBridge mBridge;
++        private final Map<Integer, RecentlyClosedTab> mClosedTabs = new LinkedHashMap<>();
++
++        AeriRecentlyClosedSession(Profile profile, TabModelSelector selector, Runnable changed) {
++            mSelector = selector;
++            mRegular = selector.getModel(/* incognito= */ false);
++            mBridge = new RecentlyClosedBridge(profile, selector);
++            mBridge.setEntriesUpdatedRunnable(changed);
++        }
++
++        @Override
++        public List<AeriSettingsActions.ClosedTab> tabs() {
++            var result = new ArrayList<AeriSettingsActions.ClosedTab>();
++            mClosedTabs.clear();
++            if (mSelector.getCurrentModel().isOffTheRecord()) return result;
++
++            // Pending closures can still use Undo. Reading this screen does not commit them.
++            var allTabs = mRegular.getComprehensiveModel();
++            for (int i = allTabs.getCount() - 1; i >= 0 && result.size() < MAX_TABS; --i) {
++                var tab = allTabs.getTabAt(i);
++                if (tab == null || !mRegular.isClosurePending(tab.getId())) continue;
++                var url = tab.getUrl();
++                if (!isRestorable(url)) continue;
++                result.add(new AeriSettingsActions.ClosedTab(
++                        tab.getId(), tab.getTitle(), url.getSpec(), /* pending= */ true));
++            }
++            var closed = mBridge.getRecentlyClosedEntries(MAX_TABS);
++            if (closed == null) return result;
++            for (RecentlyClosedEntry entry : closed) {
++                if (entry instanceof RecentlyClosedTab tab) {
++                    addClosedTab(result, tab);
++                } else if (entry instanceof TabGroupContainer group) {
++                    for (RecentlyClosedTab tab : group.getTabs()) addClosedTab(result, tab);
++                }
++            }
++            return result;
++        }
++
++        private static boolean isRestorable(GURL url) {
++            return url.isValid() && !UrlUtilities.isNtpUrl(url);
++        }
++
++        private void addClosedTab(
++                List<AeriSettingsActions.ClosedTab> result, RecentlyClosedTab tab) {
++            if (result.size() >= MAX_TABS || !isRestorable(tab.getUrl())) return;
++            mClosedTabs.put(tab.getSessionId(), tab);
++            result.add(new AeriSettingsActions.ClosedTab(
++                    tab.getSessionId(), tab.getTitle(), tab.getUrl().getSpec(), /* pending= */ false));
++        }
++
++        @Override
++        public boolean restore(AeriSettingsActions.ClosedTab entry) {
++            if (mSelector.getCurrentModel().isOffTheRecord()) return false;
++            if (entry.getPending()) {
++                if (!mRegular.isClosurePending(entry.getId())) return false;
++                mRegular.cancelTabClosure(entry.getId());
++                var tab = mRegular.getTabById(entry.getId());
++                if (tab == null) return false;
++                mRegular.setIndex(mRegular.indexOf(tab), TabSelectionType.FROM_USER);
++                return true;
++            }
++            var tab = mClosedTabs.get(entry.getId());
++            return tab != null && mBridge.openRecentlyClosedTab(
++                    mRegular, tab, WindowOpenDisposition.NEW_FOREGROUND_TAB);
++        }
++
++        @Override
++        public void close() {
++            mBridge.destroy();
++            mClosedTabs.clear();
++        }
++    }
++
++    private static final class AeriHistorySession implements AeriSettingsActions.History,
++            HistoryProvider.BrowsingHistoryObserver {
++        private final Profile mProfile;
++        private final BrowsingHistoryBridge mBridge;
++        private final AeriSettingsActions.HistoryResults mResult;
++        private final Map<Long, HistoryItem> mItems = new LinkedHashMap<>();
++        private String mQuery = "";
++        private @Nullable String mInFlight;
++        private boolean mHasMore;
++        private boolean mReloadRequested;
++        private boolean mClosed;
++
++        AeriHistorySession(Profile profile, AeriSettingsActions.HistoryResults result) {
++            mProfile = profile;
++            mResult = result;
++            mBridge = new BrowsingHistoryBridge(profile);
++            mBridge.setObserver(this);
++        }
++
++        @Override
++        public void search(String query) {
++            if (mClosed) return;
++            mQuery = query;
++            if (mInFlight != null) {
++                mReloadRequested = true;
++                return;
++            }
++            mItems.clear();
++            mHasMore = false;
++            mInFlight = query;
++            mBridge.queryHistory(query);
++        }
++
++        @Override
++        public void more() {
++            if (mClosed || mInFlight != null || !mHasMore) return;
++            mInFlight = mQuery;
++            mBridge.queryHistoryContinuation();
++        }
++
++        @Override
++        public void remove(long id) {
++            if (mClosed || !UserPrefs.get(mProfile).getBoolean(Pref.ALLOW_DELETING_BROWSER_HISTORY)) {
++                return;
++            }
++            var item = mItems.remove(id);
++            if (item == null) return;
++            mBridge.markItemForRemoval(item);
++            mBridge.removeItems();
++            publish();
++        }
++
++        @Override
++        public void onQueryHistoryComplete(List<HistoryItem> items, boolean hasMore) {
++            if (mClosed) return;
++            var completedQuery = mInFlight;
++            mInFlight = null;
++            if (mReloadRequested || !mQuery.equals(completedQuery)) {
++                mReloadRequested = false;
++                search(mQuery);
++                return;
++            }
++            for (var item : items) {
++                if (UrlUtilities.isHttpOrHttps(item.getUrl())) mItems.put(item.getStableId(), item);
++            }
++            mHasMore = hasMore;
++            publish();
++        }
++
++        private void publish() {
++            var visits = new ArrayList<AeriSettingsActions.Visit>(mItems.size());
++            for (var item : mItems.values()) {
++                visits.add(new AeriSettingsActions.Visit(item.getStableId(), item.getTitle(),
++                        item.getUrl().getSpec(), item.getTimestamp()));
++            }
++            mResult.update(mQuery, visits, mHasMore);
++        }
++
++        @Override
++        public void onHistoryDeleted() {
++            search(mQuery);
++        }
++
++        @Override
++        public void hasOtherFormsOfBrowsingData(boolean hasOtherForms) {}
++
++        @Override
++        public void onQueryAppsComplete(List<String> items) {}
++
++        @Override
++        public void close() {
++            if (mClosed) return;
++            mClosed = true;
++            mBridge.destroy();
++        }
++    }
++
++    /** Joins a profile's recent visits with the same autocomplete used by Chromium's omnibox. */
++    private static final class AeriSuggestionSession implements AeriToolbar.SuggestionSession,
++            HistoryProvider.BrowsingHistoryObserver, AutocompleteController.OnSuggestionsReceivedListener {
++        private final Profile mProfile;
++        private final BrowsingHistoryBridge mHistory;
++        private final @Nullable AutocompleteController mAutocomplete;
++        private final AeriToolbar.SuggestionResults mResults;
++        private final LruCache<GURL, Bitmap> mFavicons = new LruCache<>(48);
++        private @Nullable FaviconHelper mFaviconHelper;
++        private String mQuery = "";
++        private @Nullable String mPendingHistoryQuery;
++        private List<AeriToolbar.Suggestion> mVisits = List.of();
++        private List<AeriToolbar.Suggestion> mMatches = List.of();
++        private boolean mAcceptingAutocomplete;
++        private boolean mAutocompleteFinal;
++        private boolean mClosed;
++
++        AeriSuggestionSession(Profile profile, AeriToolbar.SuggestionResults results) {
++            mProfile = profile;
++            mResults = results;
++            mHistory = new BrowsingHistoryBridge(profile);
++            mHistory.setObserver(this);
++            mAutocomplete = AutocompleteController.getForProfile(profile);
++            if (mAutocomplete != null) mAutocomplete.addOnSuggestionsReceivedListener(this);
++        }
++
++        @Override
++        public void update(String query) {
++            if (mClosed) return;
++            mQuery = query;
++            mVisits = List.of();
++            mMatches = List.of();
++            mAutocompleteFinal = mAutocomplete == null || query.isEmpty();
++            publish();
++            requestHistory();
++            if (mAutocomplete == null) return;
++            mAcceptingAutocomplete = false;
++            mAutocomplete.stop(AutocompleteStopReason.CLOBBERED);
++            if (query.isEmpty()) return;
++            mAcceptingAutocomplete = true;
++            var input = new AutocompleteInput(OmniboxFocusReason.OMNIBOX_TAP)
++                    .setPageClassification(PageClassification.OTHER)
++                    .setUserText(query);
++            mAutocomplete.start(null, input, query.length(), /* preventInlineAutocomplete= */ true);
++        }
++
++        private void requestHistory() {
++            if (mClosed || mPendingHistoryQuery != null) return;
++            mPendingHistoryQuery = mQuery;
++            mHistory.queryHistory(mQuery);
++        }
++
++        @Override
++        public void onQueryHistoryComplete(List<HistoryItem> items, boolean hasMorePotentialMatches) {
++            if (mClosed) return;
++            String completedQuery = mPendingHistoryQuery;
++            mPendingHistoryQuery = null;
++            if (!mQuery.equals(completedQuery)) {
++                requestHistory();
++                return;
++            }
++            var visits = new ArrayList<AeriToolbar.Suggestion>();
++            for (var item : items) {
++                if (!UrlUtilities.isHttpOrHttps(item.getUrl())) continue;
++                String label = item.getTitle().isBlank() ? item.getDomain() : item.getTitle();
++                visits.add(new AeriToolbar.Suggestion(label, item.getUrl().getSpec(), null, false));
++            }
++            mVisits = visits;
++            publish();
++        }
++
++        @Override
++        public void onSuggestionsReceived(AutocompleteResult result, boolean isFinal) {
++            if (!mAcceptingAutocomplete || mClosed) return;
++            var matches = new ArrayList<AeriToolbar.Suggestion>();
++            for (var match : result.getSuggestionsList()) {
++                if (!UrlUtilities.isHttpOrHttps(match.getUrl())) continue;
++                boolean search = match.isSearchSuggestion();
++                String label = search || match.getDescription().isBlank()
++                        ? match.getDisplayText() : match.getDescription();
++                String value = search ? match.getFillIntoEdit() : match.getUrl().getSpec();
++                if (!value.isBlank() && !label.isBlank()) {
++                    matches.add(new AeriToolbar.Suggestion(label, value, null, search));
++                }
++            }
++            mMatches = matches;
++            mAutocompleteFinal = isFinal;
++            publish();
++        }
++
++        @Override
++        public void onHistoryDeleted() {
++            requestHistory();
++        }
++
++        @Override
++        public void hasOtherFormsOfBrowsingData(boolean hasOtherForms) {}
++
++        @Override
++        public void onQueryAppsComplete(List<String> items) {}
++
++        private void publish() {
++            mResults.update(mQuery, mMatches, mVisits, mAutocompleteFinal);
++        }
++
++        @Override
++        public void loadFavicon(GURL url, int sizePx, Runnable onMiss, Callback<Bitmap> result) {
++            if (mClosed || !UrlUtilities.isHttpOrHttps(url)) return;
++            var cached = mFavicons.get(url);
++            if (cached != null) {
++                result.onResult(cached);
++                return;
++            }
++            if (mFaviconHelper == null) mFaviconHelper = new FaviconHelper();
++            if (!mFaviconHelper.getLocalFaviconImageForURL(
++                    mProfile, url, sizePx, /* fallbackToHost= */ true, (bitmap, iconUrl) -> {
++                        if (mClosed) return;
++                        if (bitmap == null) {
++                            onMiss.run();
++                            return;
++                        }
++                        mFavicons.put(url, bitmap);
++                        result.onResult(bitmap);
++                    })) onMiss.run();
++        }
++
++        @Override
++        public void close() {
++            if (mClosed) return;
++            mClosed = true;
++            if (mAutocomplete != null) {
++                mAutocomplete.removeOnSuggestionsReceivedListener(this);
++                if (mAcceptingAutocomplete) mAutocomplete.stop(AutocompleteStopReason.CLOBBERED);
++            }
++            if (mFaviconHelper != null) mFaviconHelper.destroy();
++            mFavicons.evictAll();
++            mHistory.destroy();
++        }
++    }
++
++    @Override
++    public int getBaseStatusBarColor(@Nullable Tab tab) {
++        if (BottomBarConfigUtils.isAeriToolbarEnabled(this)) {
++            if (mAeriFoldBackdrop) return AeriAiTabs.foldBackground(this);
++            var nativePage = tab == null ? null : tab.getNativePage();
++            if (nativePage != null && AeriAiTabs.HOST.equals(nativePage.getHost())) {
++                return nativePage.getBackgroundColor();
++            }
++            if (tab != null && WebDistillerUrlUtils.isDistilledPage(tab.getUrl())) {
++                return new AeriReader(this).pageColor();
++            }
++        }
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this) || tab == null
++                || tab.isNativePage() || tab.getWebContents() == null || !tab.isThemingAllowed()) {
++            return super.getBaseStatusBarColor(tab);
++        }
++        int theme = tab.getThemeColor();
++        if (Color.alpha(theme) == 255) return theme;
++        if (mAeriSampledTabId == tab.getId() && tab.getUrl().equals(mAeriSampledUrl)
++                && Color.alpha(mAeriSampledColor) == 255) {
++            return mAeriSampledColor;
++        }
++        int background = tab.getBackgroundColor();
++        return Color.alpha(background) == 255
++                ? background : StatusBarColorController.UNDEFINED_STATUS_BAR_COLOR;
++    }
++
++    private AeriToolbar.OverviewActions createAeriOverviewActions(
++            ChromiumBrowserController controller) {
++        return new AeriToolbar.OverviewActions() {
++            @Override
++            public @Nullable Tab findTab(int id) {
++                return controller.findTab(id);
++            }
++
++            @Override
++            public @Nullable Bitmap favicon(Tab tab) {
++                return TabFavicon.getBitmap(tab);
++            }
++
++            @Override
++            public void capture(Tab tab, @Nullable Runnable completed) {
++                if (tab.isOffTheRecord() || tab.isDestroyed() || tab.isNativePage()) return;
++                getTabContentManager().cacheTabThumbnailWithCallback(
++                        tab,
++                        /* returnBitmap= */ false,
++                        completed == null ? null : ignored -> completed.run());
++            }
++
++            @Override
++            public void loadThumbnail(int tabId, Size size, Callback<Bitmap> result) {
++                getTabContentManager().getTabThumbnailWithCallback(tabId, size, bitmap -> {
++                    if (bitmap != null) result.onResult(bitmap);
++                });
++            }
++
++            @Override
++            public void captureLive(Tab tab, AeriPageCapture.Result result) {
++                if (tab == getActivityTab() && AeriAiTabs.capture(tab.getNativePage(), result)) {
++                    return;
++                }
++                Rect viewport = liveBounds();
++                if (tab != getActivityTab() || viewport == null || tab.isNativePage()) {
++                    result.onCaptured(null);
++                    return;
++                }
++                getTabContentManager().captureAeriPreview(
++                        tab, bitmap -> result.onCaptured(
++                                bitmap == null ? null : new AeriPageCapture.Frame(bitmap, viewport)));
++            }
++
++            @Override
++            public void evaluatePageScript(Tab tab, String script, JavaScriptCallback result) {
++                var contents = tab.getWebContents();
++                if (contents == null || contents.isDestroyed() || tab != getActivityTab()) {
++                    result.handleJavaScriptResult("null");
++                    return;
++                }
++                var frame = contents.getMainFrame();
++                if (!frame.isRenderFrameLive()) {
++                    result.handleJavaScriptResult("null");
++                    return;
++                }
++                frame.executeJavaScriptInIsolatedWorld(
++                        script, ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL, result);
++            }
++
++            @Override
++            public @Nullable Tab openAiTab(String url, @Nullable Tab parent) {
++                var layout = mLayoutManager;
++                boolean animationsEnabled = layout != null && layout.animationsEnabled();
++                if (layout != null) layout.setEnableAnimations(false);
++                try {
++                    return getTabCreator(false)
++                            .createNewTab(
++                                    new LoadUrlParams(url, PageTransition.GENERATED),
++                                    TabLaunchType.FROM_CHROME_UI,
++                                    parent);
++                } finally {
++                    if (layout != null) layout.setEnableAnimations(animationsEnabled);
++                }
++            }
++
++            @Override
++            public @Nullable String defaultSearchUrl(Tab tab, String query) {
++                var service = TemplateUrlServiceFactory.getForProfile(tab.getProfile());
++                var engineUrl = new GURL(service.getUrlForSearchQuery(query));
++                return UrlUtilities.isHttpOrHttps(engineUrl) ? engineUrl.getSpec() : null;
++            }
++
++            @Override
++            public boolean isDefaultSearchResult(Tab tab, String query) {
++                var service = TemplateUrlServiceFactory.getForProfile(tab.getProfile());
++                var page = tab.getUrl();
++                return page.isValid()
++                        && service.isSearchResultsPageFromDefaultSearchProvider(page)
++                        && query.equals(service.getSearchQueryForUrl(page));
++            }
++
++            @Override
++            public boolean setAiPreview(Tab tab, @Nullable String url) {
++                return TabUtils.setAeriNativePreview(tab, url);
++            }
++
++            @Override
++            public boolean isReaderPage(Tab tab) {
++                return WebDistillerUrlUtils.isDistilledPage(tab.getUrl());
++            }
++
++            @Override
++            public void openReaderMode(Tab tab) {
++                var contents = tab.getWebContents();
++                if (tab != getActivityTab() || tab.isNativePage() || contents == null
++                        || contents.isDestroyed() || !UrlUtilities.isHttpOrHttps(tab.getUrl())) {
++                    return;
++                }
++                var url = tab.getUrl();
++                ReaderModeTabUtils.distillCurrentPageAndViewIfSuccessful(
++                        contents,
++                        success -> {
++                            if (!success && tab == getActivityTab() && url.equals(tab.getUrl())
++                                    && !isFinishing() && !isDestroyed()) {
++                                showAeriNotification(
++                                        org.chromium.chrome.browser.aeri.R.string.aeri_reader_unavailable,
++                                        3200);
++                            }
++                        });
++            }
++
++            @Override
++            public void setFoldBackdrop(boolean shown) {
++                mAeriFoldBackdrop = shown;
++                if (!isFinishing() && !isDestroyed()) {
++                    mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
++                    if (mRootUiCoordinator instanceof TabbedRootUiCoordinator root) {
++                        root.setAeriFoldNavigationBarColor(
++                                shown ? AeriAiTabs.foldNavigationBarColor(ChromeTabbedActivity.this)
++                                        : null);
++                    }
++                }
++            }
++
++            @Override
++            public @Nullable Rect liveBounds() {
++                var compositor = getCompositorViewHolderSupplier().get();
++                if (compositor == null || !compositor.isAttachedToWindow()) return null;
++                var viewport = new RectF();
++                compositor.getVisibleViewport(viewport);
++                var bounds = new Rect();
++                viewport.round(bounds);
++                int[] origin = new int[2];
++                compositor.getLocationOnScreen(origin);
++                bounds.offset(origin[0], origin[1]);
++                return bounds.isEmpty() ? null : bounds;
++            }
++
++            @Override
++            public void awaitBrowsingFrame(int tabId, Runnable result) {
++                var tab = controller.findTab(tabId);
++                var contents = tab == null ? null : tab.getWebContents();
++                var frame = contents == null || contents.isDestroyed()
++                        ? null : contents.getMainFrame();
++                var completion = new Runnable() {
++                    private boolean mDone;
++
++                    @Override
++                    public void run() {
++                        if (mDone) return;
++                        mDone = true;
++                        result.run();
++                    }
++                };
++                ThreadUtils.getUiThreadHandler().postDelayed(completion, 180);
++                if (frame != null) {
++                    frame.insertVisualStateCallback(success -> {
++                        if (success) getWindow().getDecorView().postOnAnimation(completion);
++                    });
++                }
++            }
++
++            @Override
++            public void pageColorChanged(Tab tab, int sampledColor) {
++                if (tab != getActivityTab() || isFinishing() || isDestroyed()) return;
++                mAeriSampledColor = sampledColor;
++                mAeriSampledTabId = tab.getId();
++                mAeriSampledUrl = tab.getUrl();
++                mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
++            }
++
++            @Override
++            public void showBrowsing() {
++                if (isInOverviewMode()) hideOverview(/* animate= */ false);
++            }
++
++            @Override
++            public void setSnackbarHost(
++                    @Nullable ViewGroup view, NonNullObservableSupplier<Integer> bottomMargin) {
++                var manager = getSnackbarManager();
++                if (view == null) {
++                    manager.popParentViewOverride(SnackbarManager.ParentOverrideSlot.AERI_TABS);
++                } else {
++                    manager.pushParentViewOverride(
++                            SnackbarManager.ParentOverrideSlot.AERI_TABS, view, bottomMargin);
++                }
++            }
++
++            @Override
++            public void openDownloads() {
++                onOptionsItemSelected(R.id.downloads_menu_id, null, null);
++            }
++        };
++    }
++
++    /** Opens an Aeri screen from a browser-owned native page. */
++    public void openAeriInternalPage(Tab tab, AeriInternalPages.Destination destination) {
++        var toolbar = getToolbarManager();
++        if (tab == getActivityTab() && toolbar != null && !isFinishing() && !isDestroyed()) {
++            toolbar.openAeriInternalPage(destination);
++        }
++    }
++
++    private boolean showAeriNotification(@StringRes int message, int durationMs) {
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)) return false;
++        var manager = getSnackbarManagerSupplier().get();
++        if (manager == null || !manager.canShowSnackbar()) return false;
++        manager.showSnackbar(
++                Snackbar.make(
++                                getString(message),
++                                new SnackbarManager.SnackbarController() {},
++                                Snackbar.TYPE_NOTIFICATION,
++                                Snackbar.UMA_UNKNOWN)
++                        .setDuration(durationMs));
++        return true;
++    }
++
++    private boolean showOptionalAeriNotification(@StringRes int message, int durationMs) {
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(this)) return false;
++        return AeriFeedback.hideOptionalToasts(this) || showAeriNotification(message, durationMs);
++    }
++
++    private static List<BookmarkItem> getAeriBookmarks(BookmarkModel model) {
++        var items = new ArrayList<BookmarkItem>();
++        for (var id : model.searchBookmarks("", -1)) {
++            var item = model.getBookmarkById(id);
++            if (item != null && !item.isFolder() && item.isUrlEditable()
++                    && UrlUtilities.isHttpOrHttps(item.getUrl())) {
++                items.add(item);
++            }
++        }
++        return items;
++    }
++
++    private static GURL aeriPinUrl(Tab tab) {
++        return UrlUtilities.isHttpOrHttps(tab.getOriginalUrl()) ? tab.getOriginalUrl() : tab.getUrl();
++    }
++
++    private static boolean isAeriPinned(BookmarkModel model, GURL url) {
++        var id = model.getMostRecentlyAddedUserBookmarkIdForUrl(url);
++        if (id == null) return false;
++        var item = model.getBookmarkById(id);
++        if (item != null && item.isUrlEditable()) return true;
++        // The latest saved item can also be a reading-list entry for a pinned URL.
++        for (var bookmark : getAeriBookmarks(model)) {
++            if (bookmark.getUrl().equals(url)) return true;
++        }
++        return false;
++    }
++
++    private static boolean removeAeriPin(BookmarkModel model, GURL url) {
++        boolean removed = false;
++        // A pin is unique by URL, including bookmarks saved in more than one folder.
++        model.startGroupingUndos();
++        try {
++            for (var item : getAeriBookmarks(model)) {
++                if (!item.getUrl().equals(url)) continue;
++                model.deleteBookmark(item.getId());
++                removed = true;
++            }
++        } finally {
++            model.endGroupingUndos();
++        }
++        return removed;
++    }
++
++    private AeriToolbar.PageActions createAeriPageActions() {
++        return new AeriToolbar.PageActions() {
++            @Override
++            public AeriToolbar.PageOptions read() {
++                Tab tab = getActivityTab();
++                WebContents contents = tab == null ? null : tab.getWebContents();
++                if (tab == null || contents == null || contents.isDestroyed() || tab.isNativePage()) {
++                    return new AeriToolbar.PageOptions(
++                            false, false, false, false, false, false, false, null);
++                }
++                boolean isWebsite = UrlUtilities.isHttpOrHttps(tab.getUrl());
++                var model = mBookmarkModelSupplier.get();
++                boolean canPin =
++                        isWebsite && !tab.isOffTheRecord()
++                                && model != null && model.isBookmarkModelLoaded()
++                                && model.isEditBookmarksEnabled();
++                boolean desktop =
++                        isWebsite && contents.getNavigationController().getUseDesktopUserAgent();
++                Long zoom = isWebsite
++                        ? PageZoomUtils.getReadableZoomLevel(HostZoomMap.getZoomLevel(contents))
++                        : null;
++                return new AeriToolbar.PageOptions(
++                        true,
++                        true,
++                        canPin,
++                        canPin && isAeriPinned(assumeNonNull(model), aeriPinUrl(tab)),
++                        isWebsite,
++                        isWebsite,
++                        desktop,
++                        zoom);
++            }
++
++            @Override
++            public void togglePin() {
++                var tab = getActivityTab();
++                var model = mBookmarkModelSupplier.get();
++                if (tab == null || tab.isOffTheRecord() || !UrlUtilities.isHttpOrHttps(tab.getUrl())
++                        || model == null || !model.isBookmarkModelLoaded()
++                        || !model.isEditBookmarksEnabled()) {
++                    return;
++                }
++                var url = aeriPinUrl(tab);
++                if (isAeriPinned(model, url)) {
++                    if (removeAeriPin(model, url)) {
++                        showOptionalAeriNotification(
++                                org.chromium.chrome.browser.aeri.R.string.aeri_page_unpinned,
++                                SnackbarManager.DEFAULT_SNACKBAR_DURATION_MS);
++                    }
++                    return;
++                }
++                var parent = model.getDefaultBookmarkFolder();
++                if (parent == null) return;
++                var title = tab.getTitle().isBlank() ? url.getHost() : tab.getTitle();
++                if (model.addBookmark(parent, model.getChildCount(parent), title, url) != null) {
++                    showOptionalAeriNotification(
++                            org.chromium.chrome.browser.aeri.R.string.aeri_page_pinned,
++                            SnackbarManager.DEFAULT_SNACKBAR_DURATION_MS);
++                }
++            }
++
++            @Override
++            public void run(AeriToolbar.Action action) {
++                int id = switch (action) {
++                    case FIND -> R.id.find_in_page_id;
++                    case SHARE -> R.id.share_menu_id;
++                    case ZOOM_IN -> R.id.zoom_in;
++                    case ZOOM_OUT -> R.id.zoom_out;
++                    case DESKTOP_SITE -> R.id.request_desktop_site_id;
++                };
++                onOptionsItemSelected(id, null, null);
++            }
++        };
++    }
++
+     private void showOverview() {
+         if (mLayoutManager == null || TabSwitcherUtils.isGridTabSwitcherDisabled()) return;
+ 
+@@ -5595,6 +6770,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             super.onSaveInstanceState(outState);
+             CipherLazyHolder.sCipherInstance.saveToBundle(outState);
+             saveToBaseBundle(outState);
++            var toolbar = getToolbarManager();
++            if (toolbar != null) toolbar.saveAeriToolbarState(outState);
+         }
+     }
+ 
+@@ -5636,6 +6813,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+     @Override
+     @SuppressWarnings("NullAway")
+     public void onDestroyInternal() {
++        if (mAeriBrowserController != null) {
++            mAeriBrowserController.destroy();
++            mAeriBrowserController = null;
++        }
+ 
+         if (mPrefChangeRegistrar != null) {
+             mPrefChangeRegistrar.destroy();
+@@ -5822,8 +7003,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         }
+     }
+ 
++    @Override
++    public boolean dispatchTouchEvent(MotionEvent event) {
++        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) mAeriPinchConsumed = false;
++        var toolbar = getToolbarManager();
++        if (toolbar != null && toolbar.onAeriPinchTouch(event)) {
++            if (!mAeriPinchConsumed) {
++                MotionEvent cancel = MotionEvent.obtain(event);
++                cancel.setAction(MotionEvent.ACTION_CANCEL);
++                super.dispatchTouchEvent(cancel);
++                cancel.recycle();
++                mAeriPinchConsumed = true;
++            }
++            return true;
++        }
++        return mAeriPinchConsumed || super.dispatchTouchEvent(event);
++    }
++
+     @Override
+     public boolean dispatchKeyEvent(KeyEvent event) {
++        // Handle the Menu key before Blink can open its stock page context menu.
++        if (event.getKeyCode() == KeyEvent.KEYCODE_MENU
++                && BottomBarConfigUtils.isAeriToolbarEnabled(this)) {
++            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
++                var toolbar = getToolbarManager();
++                if (toolbar != null) toolbar.showAeriMenu();
++            }
++            return true;
++        }
++
+         Boolean result =
+                 KeyboardShortcuts.dispatchKeyEvent(
+                         event,
+@@ -5878,6 +7086,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+     }
+ 
+     private void showFullHistorySheet() {
++        var toolbar = getToolbarManager();
++        if (toolbar != null
++                && toolbar.openAeriInternalPage(AeriInternalPages.Destination.HISTORY)) {
++            return;
++        }
+         ((TabbedRootUiCoordinator) mRootUiCoordinator).showFullHistorySheet();
+     }
+ 
+@@ -6113,7 +7326,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+     /** Returns whether to show a NTP as the home surface at startup on tablet in regular mode. */
+     private boolean shouldShowNtpHomeSurfaceOnStartup() {
+-        if (mTabModelSelector.isIncognitoSelected()) return false;
++        if (mTabModelSelector.isIncognitoSelected()
++                || BottomBarConfigUtils.isAeriToolbarEnabled(this)) return false;
+ 
+         assert mInactivityTrackerSupplier.get() != null;
+         return ReturnToChromeUtil.shouldShowNtpAsHomeSurfaceAtStartup(

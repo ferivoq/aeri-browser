@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Aeri Browser Authors
+# SPDX-License-Identifier: BSD-3-Clause
+set -euo pipefail
+umask 077
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$root/build/release.version"
+tools_dir=${ANDROID_BUILD_TOOLS:-"$root/.aeri/upstream/src/third_party/android_sdk/public/build-tools/37.0.0"}
+signing_dir=${AERI_SIGNING_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/aeri-signing"}
+apk_dir="$root/.aeri/apks"
+input="$apk_dir/Aeri-$AERI_VERSION-arm64.staging.apk"
+output="$apk_dir/Aeri-$AERI_VERSION-arm64.apk"
+
+if [[ $# != 0 ]]; then
+  echo "Usage: tools/sign-release" >&2
+  exit 2
+fi
+if [[ ! -s "$input" ]]; then
+  echo "Build the release input first with tools/chromium build-aeri-release." >&2
+  exit 1
+fi
+
+# Guard against signing a development package or accidentally exposing the
+# permanent key in a checkout, a shared directory, or process arguments.
+signing_dir=$(realpath -e -- "$signing_dir")
+case "$signing_dir/" in
+  "$root"/*) echo "Keep signing material outside the checkout." >&2; exit 1 ;;
+esac
+key="$signing_dir/aeri-release.p12"
+password="$signing_dir/keystore.pass"
+for item in "$signing_dir" "$key" "$password"; do
+  [[ -O "$item" && ! -L "$item" && $(stat -c '%a' -- "$item") =~ ^[0-7]00$ ]] || {
+    echo "Signing material must be owned by you and accessible only to you." >&2
+    exit 1
+  }
+done
+
+staging=$(mktemp -d -- "$apk_dir/.sign-release.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+keytool -exportcert -storetype PKCS12 -keystore "$key" -storepass:file "$password" \
+  -alias aeri-release -file "$staging/signer.der" >/dev/null
+fingerprint=$(sha256sum "$staging/signer.der")
+[[ ${fingerprint%% *} == "$AERI_SIGNER_SHA256" ]] || {
+  echo "The keystore does not match the pinned public signing identity." >&2
+  exit 1
+}
+
+"$tools_dir/aapt" dump badging "$input" >"$staging/badging"
+grep -Fq "package: name='org.aeribrowser' versionCode='$AERI_VERSION_CODE' versionName='$AERI_VERSION' " "$staging/badging"
+grep -Fxq "native-code: 'arm64-v8a'" "$staging/badging"
+if grep -Eq '^application-(debuggable|testOnly)' "$staging/badging"; then
+  echo "Refusing to sign a testing or debuggable build." >&2
+  exit 1
+fi
+"$tools_dir/zipalign" -c -P 16 4 "$input"
+
+"$tools_dir/apksigner" sign --ks "$key" --ks-key-alias aeri-release \
+  --ks-pass "file:$password" --v4-signing-enabled false \
+  --out "$staging/signed.apk" "$input"
+"$tools_dir/apksigner" verify --verbose --print-certs "$staging/signed.apk" >"$staging/verification"
+grep -Fxq "Number of signers: 1" "$staging/verification"
+verified_fingerprints=$(sed -n 's/^.*[Ss]igner[^:]*:.*certificate SHA-256 digest: //p; s/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$staging/verification" | sort -u)
+[[ "$verified_fingerprints" == "$AERI_SIGNER_SHA256" ]]
+"$tools_dir/zipalign" -c -P 16 4 "$staging/signed.apk"
+mv -f -- "$staging/signed.apk" "$output"
+sha256sum "$output"

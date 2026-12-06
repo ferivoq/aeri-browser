@@ -1,0 +1,346 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbar.java b/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbar.java
+index f23d37b751..67875a95d3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbar.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbar.java
+@@ -98,7 +98,7 @@ public class FindToolbar extends LinearLayout implements BackPressHandler {
+     private final TabObserver mTabObserver;
+ 
+     // Toolbar UI
+-    private TextView mFindStatus;
++    protected TextView mFindStatus;
+     protected FindQuery mFindQuery;
+     protected ImageButton mCloseFindButton;
+     protected ImageButton mFindPrevButton;
+@@ -648,8 +648,7 @@ public class FindToolbar extends LinearLayout implements BackPressHandler {
+         mFindQuery.requestFocus();
+         // The keyboard doesn't show itself automatically.
+         showKeyboard();
+-        // Always show the bar to make the FindToolbar more distinct from the Omnibox.
+-        setResultsBarVisibility(true);
++        if (shouldShowMatchOverview()) setResultsBarVisibility(true);
+         updateVisualsForTabModel(isIncognito());
+ 
+         setCurrentState(FindLocationBarState.SHOWN);
+@@ -795,6 +794,11 @@ public class FindToolbar extends LinearLayout implements BackPressHandler {
+         }
+     }
+ 
++    /** Whether to show the scrollable match overview at the side of the page. */
++    protected boolean shouldShowMatchOverview() {
++        return true;
++    }
++
+     private void setResultsBarVisibility(boolean visibility) {
+         if (visibility
+                 && mResultBar == null
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbarPhone.java b/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbarPhone.java
+index 1049ac99c5..67b4e3858e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbarPhone.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/findinpage/FindToolbarPhone.java
+@@ -4,6 +4,7 @@
+ 
+ package org.chromium.chrome.browser.findinpage;
+ 
++import android.app.Activity;
+ import android.content.Context;
+ import android.content.res.ColorStateList;
+ import android.util.AttributeSet;
+@@ -13,12 +14,17 @@ import androidx.core.widget.ImageViewCompat;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.aeri.AeriFeedback;
+ import org.chromium.components.browser_ui.styles.ChromeColors;
+ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+ 
++import java.util.function.IntSupplier;
++
+ /** A phone specific version of the {@link FindToolbar}. */
+ @NullMarked
+ public class FindToolbarPhone extends FindToolbar {
++    private boolean mAeriFloating;
++
+     /**
+      * Creates an instance of a {@link FindToolbarPhone}.
+      *
+@@ -29,6 +35,21 @@ public class FindToolbarPhone extends FindToolbar {
+         super(context, attrs);
+     }
+ 
++    /** Moves the built-in find controls into Aeri's floating presentation. */
++    public void styleForAeri(Activity activity, IntSupplier pageBottom) {
++        mAeriFloating = true;
++        AeriFeedback.styleFind(
++                activity,
++                this,
++                mFindQuery,
++                mFindStatus,
++                mFindPrevButton,
++                mFindNextButton,
++                mCloseFindButton,
++                mDivider,
++                pageBottom);
++    }
++
+     @Override
+     protected void handleActivate() {
+         assert isWebContentAvailable();
+@@ -44,6 +65,7 @@ public class FindToolbarPhone extends FindToolbar {
+ 
+     @Override
+     protected void updateVisualsForTabModel(boolean isIncognito) {
++        if (mAeriFloating) return;
+         setBackgroundColor(ChromeColors.getDefaultThemeColor(getContext(), isIncognito));
+         final ColorStateList color = ChromeColors.getPrimaryIconTint(getContext(), isIncognito);
+         ImageViewCompat.setImageTintList(mFindNextButton, color);
+@@ -67,10 +89,16 @@ public class FindToolbarPhone extends FindToolbar {
+ 
+     @Override
+     protected int getStatusColor(boolean failed, boolean incognito) {
++        if (mAeriFloating) return AeriFeedback.findStatusColor(failed);
+         if (incognito) {
+             final int colorResourceId = failed ? R.color.default_red_light : R.color.white_alpha_50;
+             return getContext().getColor(colorResourceId);
+         }
+         return super.getStatusColor(failed, incognito);
+     }
++
++    @Override
++    protected boolean shouldShowMatchOverview() {
++        return !mAeriFloating;
++    }
+ }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+index 3b1195f974..5c34964e9f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -15,14 +15,17 @@ import android.app.Fragment;
+ import android.content.ComponentName;
+ import android.content.Intent;
+ import android.graphics.Rect;
++import android.graphics.RectF;
+ import android.net.Uri;
+ import android.os.Build;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.PersistableBundle;
++import android.view.Gravity;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.ViewStub;
++import android.widget.FrameLayout;
+ 
+ import androidx.annotation.CallSuper;
+ import androidx.annotation.ColorInt;
+@@ -99,6 +102,7 @@ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.findinpage.FindToolbarManager;
+ import org.chromium.chrome.browser.findinpage.FindToolbarObserver;
++import org.chromium.chrome.browser.findinpage.FindToolbarPhone;
+ import org.chromium.chrome.browser.flags.ActivityType;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.fullscreen.BrowserControlsManager;
+@@ -198,6 +202,7 @@ import org.chromium.chrome.browser.ui.appmenu.AppMenuCoordinatorFactory;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuDelegate;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuHandler;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuObserver;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.bottombar.BottomBarHostManager;
+ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
+ import org.chromium.chrome.browser.ui.desktop_windowing.AppHeaderUtils;
+@@ -1417,10 +1422,12 @@ public class RootUiCoordinator
+         if (contextualSearchManager != null) {
+             contextualSearchManager.addObserver(mReadAloudContextualSearchObserver);
+         }
+-        if (!ChromeFeatureList.sAndroidStartupImprovements.isEnabled()) {
+-            initReaderModeBottomSheetManager();
+-        } else {
+-            initReaderModeBottomSheetLazyObserver();
++        if (!BottomBarConfigUtils.isAeriToolbarEnabled(mActivity)) {
++            if (!ChromeFeatureList.sAndroidStartupImprovements.isEnabled()) {
++                initReaderModeBottomSheetManager();
++            } else {
++                initReaderModeBottomSheetLazyObserver();
++            }
+         }
+ 
+         if (DeviceInfo.isAutomotive()) {
+@@ -1927,6 +1934,7 @@ public class RootUiCoordinator
+     @Override
+     public boolean handleMenuOrKeyboardAction(int id, boolean fromMenu) {
+         if (id == R.id.show_menu && mAppMenuCoordinator != null) {
++            if (mToolbarManager != null && mToolbarManager.showAeriMenu()) return true;
+             mAppMenuCoordinator.showAppMenuForKeyboardEvent();
+             return true;
+         } else if (id == R.id.find_in_page_id) {
+@@ -2491,10 +2499,14 @@ public class RootUiCoordinator
+         // triggered from onInflationComplete() (flag off, i.e. long before destroy()) and from
+         // getOrCreateFindToolbarManager(), which returns early once the activity is gone.
+         assert mActivity != null;
+-        int stubId = getFindToolbarStub();
++        ViewStub stub = mActivity.findViewById(getFindToolbarStub());
++        if (mActivityType == ActivityType.TABBED
++                && BottomBarConfigUtils.isAeriToolbarEnabled(mActivity)) {
++            stub = createAeriFindStub(mActivity);
++        }
+         FindToolbarManager manager =
+                 new FindToolbarManager(
+-                        mActivity.findViewById(stubId),
++                        stub,
+                         mTabModelSelectorSupplier.asNonNull().get(),
+                         mWindowAndroid,
+                         mActionModeControllerCallback,
+@@ -2524,6 +2536,35 @@ public class RootUiCoordinator
+         return manager;
+     }
+ 
++    private ViewStub createAeriFindStub(Activity activity) {
++        FrameLayout host = activity.findViewById(android.R.id.content);
++        var stub = new ViewStub(activity, R.layout.find_toolbar);
++        var viewport = new RectF();
++        int[] origin = new int[2];
++        stub.setOnInflateListener(
++                (unused, view) ->
++                        ((FindToolbarPhone) view)
++                                .styleForAeri(
++                                        activity,
++                                        () -> {
++                                            var compositor = mCompositorViewHolderSupplier.get();
++                                            if (compositor == null
++                                                    || !compositor.isAttachedToWindow()) {
++                                                return 0;
++                                            }
++                                            compositor.getVisibleViewport(viewport);
++                                            compositor.getLocationOnScreen(origin);
++                                            return origin[1] + Math.round(viewport.bottom);
++                                        }));
++        host.addView(
++                stub,
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT,
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                        Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
++        return stub;
++    }
++
+     /**
+      * Called when the find in page toolbar is shown. Sub-classes may override to manage
+      * cross-feature interaction, e.g. hide other features when this feature is shown.
+diff --git a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarManager.java b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarManager.java
+index 3785c8dab5..e24ac0a1d9 100644
+--- a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarManager.java
++++ b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarManager.java
+@@ -12,6 +12,7 @@ import android.os.Handler;
+ import android.view.View;
+ import android.view.View.OnClickListener;
+ import android.view.ViewGroup;
++import android.widget.TextView;
+ 
+ import androidx.annotation.IntDef;
+ import androidx.annotation.VisibleForTesting;
+@@ -38,6 +39,7 @@ import java.lang.annotation.ElementType;
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.lang.annotation.Target;
++import java.util.function.IntPredicate;
+ 
+ /**
+  * Manager for the snackbar showing at the bottom of activity. There should be only one
+@@ -92,6 +94,7 @@ public class SnackbarManager
+         ParentOverrideSlot.TAB_LIST_EDITOR,
+         ParentOverrideSlot.ARCHIVED_TABS_DIALOG,
+         ParentOverrideSlot.BOTTOM_SHEET,
++        ParentOverrideSlot.AERI_TABS,
+         ParentOverrideSlot.ONE_OFF,
+         ParentOverrideSlot.NUM_ENTRIES
+     })
+@@ -102,8 +105,14 @@ public class SnackbarManager
+         int TAB_LIST_EDITOR = 1;
+         int ARCHIVED_TABS_DIALOG = 2;
+         int BOTTOM_SHEET = 3;
+-        int ONE_OFF = 4; // LAST
+-        int NUM_ENTRIES = 5;
++        int AERI_TABS = 4;
++        int ONE_OFF = 5; // LAST
++        int NUM_ENTRIES = 6;
++    }
++
++    /** Styles the existing snackbar controls without changing their lifecycle. */
++    public interface ViewStyler {
++        void style(ViewGroup surface, TextView message, TextView action);
+     }
+ 
+     /** Interface that shows the ability to provide a snackbar manager. */
+@@ -200,12 +209,28 @@ public class SnackbarManager
+     private final NonNullObservableSupplier<Boolean> mPersistentFullscreenModeSupplier;
+ 
+     private @Nullable SnackbarView mView;
++    private @Nullable ViewStyler mViewStyler;
++    private @Nullable IntPredicate mSuppressionPredicate;
+     private long mCurrentSnackbarStartTimeMs;
+     private boolean mActivityInForeground;
+     private boolean mIsDisabledForTesting;
+     private boolean mIsModalDialogShowing;
+     private boolean mIsActivityPaused;
+ 
++    /** Applies the embedding browser's design to newly displayed snackbars. */
++    public void setViewStyler(ViewStyler styler) {
++        mViewStyler = styler;
++    }
++
++    /** Suppresses selected notifications while still running their dismissal callbacks. */
++    public void setSuppressionPredicate(IntPredicate predicate) {
++        mSuppressionPredicate = predicate;
++    }
++
++    void styleView(ViewGroup surface, TextView message, TextView action) {
++        if (mViewStyler != null) mViewStyler.style(surface, message, action);
++    }
++
+     /**
+      * Constructs a SnackbarManager to show snackbars in the given window.
+      *
+@@ -345,6 +370,15 @@ public class SnackbarManager
+             return;
+         }
+ 
++        if (mSuppressionPredicate != null && mSuppressionPredicate.test(snackbar.getIdentifier())) {
++            var controller = snackbar.getController();
++            if (controller != null) {
++                // The tab model may be notifying closure observers on this stack.
++                mUiThreadHandler.post(() -> controller.onDismissNoAction(snackbar.getActionData()));
++            }
++            return;
++        }
++
+         RecordHistogram.recordSparseHistogram("Snackbar.Shown", snackbar.getIdentifier());
+ 
+         mSnackbars.add(snackbar);
+diff --git a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
+index 1d5aa0c369..f8d6ff3bff 100644
+--- a/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
++++ b/chrome/browser/ui/messages/android/java/src/org/chromium/chrome/browser/ui/messages/snackbar/SnackbarView.java
+@@ -56,6 +56,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+     private static final int DEFAULT_LINES = 2;
+ 
+     private final @Nullable WindowAndroid mWindowAndroid;
++    private final SnackbarManager mManager;
+     protected final ViewGroup mContainerView;
+     protected final ViewGroup mSnackbarView;
+     protected final TemplatePreservingTextView mMessageView;
+@@ -122,6 +123,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+             NonNullObservableSupplier<Integer> additionalBottomMarginPxSupplier,
+             NonNullObservableSupplier<Boolean> isFullscreenSupplier) {
+         mOriginalParent = parentView;
++        mManager = manager;
+         mWindowAndroid = windowAndroid;
+         mAdditionalBottomMarginPxSupplier = additionalBottomMarginPxSupplier;
+         additionalBottomMarginPxSupplier.addSyncObserver(mAdditionalBottomMarginPxObserver);
+@@ -484,6 +486,7 @@ public class SnackbarView implements InsetObserver.WindowInsetObserver {
+         } else {
+             mProfileImageView.setVisibility(View.GONE);
+         }
++        mManager.styleView(mSnackbarView, mMessageView, mActionButtonView);
+         return isNewSnackbar;
+     }
+ 

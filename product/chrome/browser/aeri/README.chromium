@@ -1,0 +1,10 @@
+Name: Aeri Browser
+URL: https://github.com/ferivoq/aeri-browser
+Version: N/A
+License: BSD-3-Clause
+License File: LICENSE
+License Android Compatible: yes
+Shipped: yes
+
+Description:
+The Android browser shell and integration distributed with Aeri.

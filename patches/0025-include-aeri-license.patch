@@ -1,0 +1,23 @@
+diff --git a/components/resources/BUILD.gn b/components/resources/BUILD.gn
+index 340f52c..8db329b 100644
+--- a/components/resources/BUILD.gn
++++ b/components/resources/BUILD.gn
+@@ -17,6 +17,7 @@ declare_args() {
+   # Generating the credits page requires a filesystem traversal for licenses
+   # that is slow in some environments.
+   generate_about_credits = is_official_build
++  aeri_include_license = false
+ }
+ 
+ buildflag_header("generate_about_credits_header") {
+@@ -175,6 +176,10 @@ if (generate_about_credits) {
+       rebase_path(about_credits_file, root_build_dir),
+     ]
+ 
++    if (aeri_include_license) {
++      args += [ "--extra-third-party-dirs=chrome/browser/aeri" ]
++    }
++
+     # Defined by downstream projects.
+     if (defined(extra_third_party_notice_dirs)) {
+       args += [ "--extra-third-party-dirs=$extra_third_party_notice_dirs" ]

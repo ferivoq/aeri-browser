@@ -1,0 +1,50 @@
+---
+import FaqItem from './FaqItem.astro';
+---
+<section class="faq" id="faq" aria-labelledby="faq-title">
+  <div class="section-title"><h2 id="faq-title">FAQ</h2></div>
+  <div class="faq-groups">
+    <div class="faq-group">
+      <h3>Getting started</h3>
+      <div class="faq-list">
+        <FaqItem question="Will Aeri run on my phone?">
+          The APK is for ARM64 phones running Android 10 or later. Open the downloaded file on your phone and tap Install. If Android asks, allow the browser or file manager that opened the file to install apps. <a href="releases.html#install">Installation instructions</a>
+        </FaqItem>
+        <FaqItem question="How do I update Aeri?">
+          Check the version in the <a href="releases.html">release notes</a>, then download the new APK and open it on your phone. Android can update an existing installation when both APKs use the same signing key.
+        </FaqItem>
+        <FaqItem question="Can I change my search engine?">
+          Choose an engine in Settings → Search engine. For a one-off search, type a shortcut such as <code>!w red panda</code> to search Wikipedia. You can edit these in Settings → Search shortcuts.
+        </FaqItem>
+      </div>
+    </div>
+    <div class="faq-group">
+      <h3>Everyday browsing</h3>
+      <div class="faq-list">
+        <FaqItem question="Can I keep the bottom bar on screen?">
+          Open Settings → Bottom bar and choose <strong>Always show</strong>. If you want more room while scrolling, choose the Floating style and <strong>Keep address pill</strong> to leave just the address visible.
+        </FaqItem>
+        <FaqItem question="How do I make an article easier to read?">
+          Open Page info on the article and choose <strong>Reader Mode</strong>. Tap the settings button on the reader page to change the font, text size, line spacing, width or page colour.
+        </FaqItem>
+        <FaqItem question="How do I get a closed tab back?">
+          Open the tab overview and tap <strong>Recently closed</strong>. Choose the page you want to reopen.
+        </FaqItem>
+      </div>
+    </div>
+    <div class="faq-group">
+      <h3>Privacy &amp; data</h3>
+      <div class="faq-list">
+        <FaqItem question="What if blocking breaks a site?">
+          Open Page info and tap <strong>Reload once without blocking</strong> to test the page. To turn filtering back on for that tab, open Page info again and tap <strong>Reload with blocking on</strong>.
+        </FaqItem>
+        <FaqItem question="Who sees my searches and AI questions?">
+          Your search engine receives your searches. On supported phones, Aeri can summarize a page on-device. Search for me looks up sources online. If you choose ChatGPT, OpenAI receives the page text or sources and your questions. <a data-info-sheet="ai" href="releases.html#ai-details">AI compatibility and privacy</a>
+        </FaqItem>
+        <FaqItem question="Can I take my bookmarks to a new phone?">
+          In Settings → <strong>Backup &amp; Restore</strong>, export a backup and copy the file to your new phone. Restore it in Aeri to bring over your bookmark spaces, folders, pins and Read Later list.
+        </FaqItem>
+      </div>
+    </div>
+  </div>
+</section>

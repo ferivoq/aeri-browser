@@ -1,0 +1,50 @@
+---
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import PreviewSheet from '../components/PreviewSheet.astro';
+import appearanceScript from '../scripts/appearance.js?raw';
+
+interface Props {
+  page: 'home' | 'releases';
+}
+
+const { page } = Astro.props;
+const isHome = page === 'home';
+const title = isHome ? 'Aeri Browser' : 'Release notes · Aeri Browser';
+const description = isHome
+  ? 'Aeri is an Android browser built on Chromium, with bottom controls, organised bookmarks, reader mode and optional AI.'
+  : 'Aeri Android releases, installation instructions and APK checksums.';
+---
+
+<!doctype html>
+<html lang="en" data-palette="aeri">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#202127" />
+    <meta name="description" content={description} />
+    {isHome && <>
+      <meta property="og:title" content="Aeri Browser for Android" />
+      <meta property="og:description" content="An independent Android browser with its own interface." />
+      <meta property="og:type" content="website" />
+    </>}
+    <title>{title}</title>
+    <link rel="icon" href="assets/aeri.svg" type="image/svg+xml" />
+    <script is:inline set:html={appearanceScript}></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="page">
+      <SiteHeader page={page} />
+      <main id="main" class={isHome ? undefined : 'release-main'}>
+        <slot />
+      </main>
+      <SiteFooter page={page} />
+    </div>
+    {isHome && <PreviewSheet />}
+    <slot name="templates" />
+    <script>
+      import '../scripts/app.js';
+    </script>
+  </body>
+</html>

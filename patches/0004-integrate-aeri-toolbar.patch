@@ -1,0 +1,465 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index 9f7e202b436..504acfc3949 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -866,7 +866,8 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         // Similar to ToolbarPositionController#isToolbarPositionCustomizationEnabled(), except
+         // - no CCT checks (settings are not accessible from CCTs),
+         // - showing on Foldables in unfolded (open) state.
+-        return !BottomBarConfigUtils.shouldMoveToolbarSettingsToAppearance(context)
++        return !BottomBarConfigUtils.isAeriToolbarEnabled(context)
++                && !BottomBarConfigUtils.shouldMoveToolbarSettingsToAppearance(context)
+                 && !DeviceInfo.isAutomotive()
+                 && (DeviceInfo.isFoldable()
+                         || !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context));
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+index 4de5939da4e..e267bad798b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -17,6 +17,7 @@ import android.content.res.Configuration;
+ import android.graphics.Point;
+ import android.graphics.Rect;
+ import android.graphics.drawable.Drawable;
++import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.transition.ChangeBounds;
+@@ -32,6 +33,7 @@ import android.view.View.OnLayoutChangeListener;
+ import android.view.View.OnLongClickListener;
+ import android.view.ViewGroup;
+ import android.view.ViewStub;
++import android.widget.FrameLayout;
+ 
+ import androidx.activity.BackEventCompat;
+ import androidx.annotation.IdRes;
+@@ -68,6 +70,10 @@ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ActivityTabProvider;
+ import org.chromium.chrome.browser.ActivityTabProvider.ActivityTabTabObserver;
+ import org.chromium.chrome.browser.IntentHandler;
++import org.chromium.chrome.browser.aeri.AeriSettingsActions;
++import org.chromium.chrome.browser.aeri.AeriInternalPages;
++import org.chromium.chrome.browser.aeri.AeriToolbar;
++import org.chromium.chrome.browser.aeri.BrowserController;
+ import org.chromium.chrome.browser.back_press.BackPressManager;
+ import org.chromium.chrome.browser.back_press.BackPressMetrics;
+ import org.chromium.chrome.browser.back_press.BackPressMetrics.NavigationDirection;
+@@ -135,6 +141,7 @@ import org.chromium.chrome.browser.offlinepages.OfflinePageTabData;
+ import org.chromium.chrome.browser.omaha.UpdateMenuItemHelper;
+ import org.chromium.chrome.browser.omnibox.LocationBar;
+ import org.chromium.chrome.browser.omnibox.LocationBarCoordinator;
++import org.chromium.chrome.browser.omnibox.suggestions.OmniboxLoadUrlParams;
+ import org.chromium.chrome.browser.omnibox.LocationBarDataProvider;
+ import org.chromium.chrome.browser.omnibox.LocationBarDataProvider.AppInstallState;
+ import org.chromium.chrome.browser.omnibox.LocationBarEmbedderUiOverrides;
+@@ -164,11 +171,11 @@ import org.chromium.chrome.browser.share.send_tab_to_self.ShareEntryPoint;
+ import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherImpl;
+ import org.chromium.chrome.browser.tab.SadTab;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabFavicon;
+ import org.chromium.chrome.browser.tab.Tab.LoadUrlResult;
+ import org.chromium.chrome.browser.tab.Tab.TabLoadStatus;
+ import org.chromium.chrome.browser.tab.TabArchiveSettings;
+ import org.chromium.chrome.browser.tab.TabBrowserControlsConstraintsHelper;
+-import org.chromium.chrome.browser.tab.TabFavicon;
+ import org.chromium.chrome.browser.tab.TabObscuringHandler;
+ import org.chromium.chrome.browser.tab.TabSelectionType;
+ import org.chromium.chrome.browser.tab_bottom_sheet.TabBottomSheetManager;
+@@ -381,6 +388,10 @@ public class ToolbarManager
+             mTabGroupUiBottomControlsCoordinatorSupplier = ObservableSuppliers.createMonotonic();
+     private SettableMonotonicObservableSupplier<BottomControlsCoordinator>
+             mBottomAppBarCoordinatorSupplier = ObservableSuppliers.createMonotonic();
++    private @Nullable AeriToolbar mAeriToolbar;
++    private final boolean mAeriOwnsToolbar;
++    private @Nullable View mAeriStartupCover;
++    private boolean mAeriToolbarHidden;
+     private final SettableNonNullObservableSupplier<Boolean> mSuppressToolbarSceneLayerSupplier =
+             ObservableSuppliers.createNonNull(false);
+     private final SettableMonotonicObservableSupplier<Long> mCaptureResourceIdSupplier =
+@@ -926,6 +937,7 @@ public class ToolbarManager
+         mToolbarLayout = mActivity.findViewById(R.id.toolbar);
+         NewTabPageDelegate ntpDelegate = createNewTabPageDelegate();
+         mIsCustomTab = mToolbarLayout instanceof CustomTabToolbar;
++        mAeriOwnsToolbar = !mIsCustomTab && BottomBarConfigUtils.isAeriToolbarEnabled(mActivity);
+ 
+         mLocationBarModel =
+                 new LocationBarModel(
+@@ -1305,6 +1317,17 @@ public class ToolbarManager
+                         deviceLockActivityLauncher,
+                         snackbarManager,
+                         suppressTabStripAtStart);
++        if (mAeriOwnsToolbar) {
++            updateAeriTopToolbarVisibility(false);
++            View content = mActivity.findViewById(android.R.id.content);
++            if (content instanceof FrameLayout frame) {
++                View cover = AeriToolbar.createStartupCover(mActivity);
++                frame.addView(cover, new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++                mAeriStartupCover = cover;
++            }
++        }
++
+         mActionModeController =
+                 new ActionModeController(
+                         mActivity,
+@@ -1784,6 +1807,7 @@ public class ToolbarManager
+                 new FullscreenManager.Observer() {
+                     @Override
+                     public void onEnterFullscreen(Tab tab, FullscreenOptions options) {
++                        if (mAeriToolbar != null) mAeriToolbar.setPageFullscreen(true);
+                         if (mFindToolbarManager != null) mFindToolbarManager.hideToolbar();
+                         mFullscreenHairlineToken =
+                                 setToolbarShadowVisibilityAndClearOldToken(
+@@ -1792,6 +1816,7 @@ public class ToolbarManager
+ 
+                     @Override
+                     public void onExitFullscreen(Tab tab) {
++                        if (mAeriToolbar != null) mAeriToolbar.setPageFullscreen(false);
+                         mFullscreenHairlineToken =
+                                 setToolbarShadowVisibilityAndClearOldToken(
+                                         true, mFullscreenHairlineToken);
+@@ -1803,8 +1828,9 @@ public class ToolbarManager
+                 new FindToolbarObserver() {
+                     @Override
+                     public void onFindToolbarShown() {
+-                        mToolbar.handleFindLocationBarStateChange(true);
+                         mFindInPageShowingSupplier.set(true);
++                        if (mAeriOwnsToolbar) return;
++                        mToolbar.handleFindLocationBarStateChange(true);
+                         if (mControlsVisibilityDelegate != null) {
+                             mFullscreenFindInPageToken =
+                                     mControlsVisibilityDelegate
+@@ -1815,8 +1841,9 @@ public class ToolbarManager
+ 
+                     @Override
+                     public void onFindToolbarHidden() {
+-                        mToolbar.handleFindLocationBarStateChange(false);
+                         mFindInPageShowingSupplier.set(false);
++                        if (mAeriOwnsToolbar) return;
++                        mToolbar.handleFindLocationBarStateChange(false);
+                         if (mControlsVisibilityDelegate != null) {
+                             mControlsVisibilityDelegate.releasePersistentShowingToken(
+                                     mFullscreenFindInPageToken);
+@@ -2094,8 +2121,9 @@ public class ToolbarManager
+     }
+ 
+     private void initializeToolbarPositionController() {
+-        if (!ToolbarPositionController.isToolbarPositionCustomizationEnabled(
+-                mActivity, mIsCustomTab)) {
++        if (mAeriOwnsToolbar
++                || !ToolbarPositionController.isToolbarPositionCustomizationEnabled(
++                        mActivity, mIsCustomTab)) {
+             return;
+         }
+ 
+@@ -2548,6 +2576,10 @@ public class ToolbarManager
+      */
+     public void focusAndSelectAllUrlBarText(@OmniboxFocusReason int focusReason) {
+         if (mIsDestroyed || mLocationBar == null || mLocationBar.getOmniboxStub() == null) return;
++        if (mAeriOwnsToolbar) {
++            if (mAeriToolbar != null) mAeriToolbar.editCurrentAddress();
++            return;
++        }
+         mLocationBar.getOmniboxStub().focusAndSelectAllText(focusReason);
+     }
+ 
+@@ -2660,9 +2692,6 @@ public class ToolbarManager
+                 ((ViewStub) mActivity.findViewById(R.id.bottom_app_bar_container_stub)).inflate();
+         assert mLayoutManager != null;
+ 
+-        var bottomBarContainerOneshotSupplier =
+-                new OneshotSupplierImpl<BottomControlsContentDelegate>();
+-
+         BottomBarContainerCoordinator bottomBarContainerCoordinator =
+                 new BottomBarContainerCoordinator(
+                         (ViewGroup) bottomAppBarContainer,
+@@ -2679,7 +2708,6 @@ public class ToolbarManager
+                         mBrowserControlsSizer,
+                         mScrimManager,
+                         mControlContainer);
+-        bottomBarContainerOneshotSupplier.set(bottomBarContainerCoordinator);
+ 
+         if (mBottomBarHostManager != null) {
+             mBottomBarHostManager.registerBottomBar(
+@@ -2687,6 +2715,133 @@ public class ToolbarManager
+                     bottomBarContainerCoordinator::attachBottomBarView);
+         }
+ 
++        attachBottomAppBar(
++                (ScrollingBottomViewResourceFrameLayout) bottomAppBarContainer,
++                bottomBarContainerCoordinator,
++                BottomBarUtils.getBottomBarHeight(
++                        mActivity,
++                        mToolbarPositionSupplier.get() == ControlsPosition.BOTTOM));
++    }
++
++    /** Installs the experimental Aeri controls in the scrolling bottom app bar slot. */
++    public boolean onAeriPinchTouch(MotionEvent event) {
++        return mAeriToolbar != null && mAeriToolbar.onPinchTouch(event);
++    }
++
++    public void enableAeriToolbar(
++            BrowserController controller,
++            AeriToolbar.PageActions pageActions,
++            AeriToolbar.OverviewActions overviewActions,
++            AeriToolbar.SearchActions searchActions,
++            AeriSettingsActions settingsActions,
++            @Nullable Bundle savedState) {
++        if (!mAeriOwnsToolbar || mBottomAppBarCoordinatorSupplier.get() != null
++                || mLayoutManager == null) {
++            removeAeriStartupCover();
++            return;
++        }
++        View view = mActivity.findViewById(R.id.bottom_app_bar_container_stub);
++        if (!(view instanceof ViewStub stub)) {
++            removeAeriStartupCover();
++            return;
++        }
++        var container = (ScrollingBottomViewResourceFrameLayout) stub.inflate();
++        var toolbar =
++                new AeriToolbar(
++                        mActivity,
++                        container.findViewById(R.id.bottom_container_slot),
++                        controller,
++                        mActivityTabProvider.asObservable(),
++                        mOmniboxFocusStateSupplier,
++                        mBottomSheetController,
++                        pageActions,
++                        overviewActions,
++                        searchActions,
++                        settingsActions,
++                        () -> mBottomControlsStacker.requestLayerUpdate(false),
++                        this::removeAeriStartupCover,
++                        savedState != null && savedState.getBoolean("aeri.tabs_visible"),
++                        savedState != null && savedState.containsKey("aeri.tabs_focus")
++                                ? savedState.getInt("aeri.tabs_focus")
++                                : null,
++                        savedState != null && savedState.containsKey("aeri.setup_step")
++                                ? savedState.getInt("aeri.setup_step")
++                                : null);
++        mAeriToolbar = toolbar;
++        attachBottomAppBar(container, toolbar, toolbar.getHeightPx());
++        updateAeriTopToolbarVisibility(isUrlBarFocused());
++    }
++
++    public boolean showAeriShare(String text) {
++        if (mAeriToolbar == null) return false;
++        mAeriToolbar.receiveSharedText(text);
++        return true;
++    }
++
++    public boolean requestAeriNewSearch(boolean incognito) {
++        if (mAeriToolbar == null) return false;
++        mAeriToolbar.requestNewSearch(incognito);
++        return true;
++    }
++
++    public void offerAeriSetup() {
++        if (mAeriToolbar != null) mAeriToolbar.offerFirstRunSetup();
++    }
++
++    /** Dispatches a classified Aeri address through the normal Chromium omnibox navigator. */
++    public boolean loadAeriSearch(OmniboxLoadUrlParams params) {
++        if (mIsDestroyed || mLocationBarModel.getTab() == null) return false;
++        if (!(mLocationBar instanceof LocationBarCoordinator locationBar)) return false;
++        locationBar.loadUrl(params);
++        return true;
++    }
++
++    public boolean openAeriInternalPage(AeriInternalPages.Destination destination) {
++        if (!mAeriOwnsToolbar) return false;
++        if (mAeriToolbar != null) mAeriToolbar.openInternalPage(destination);
++        return true;
++    }
++
++    public boolean showAeriMenu() {
++        if (!mAeriOwnsToolbar) return false;
++        if (mAeriToolbar != null) mAeriToolbar.showMenu();
++        return true;
++    }
++
++    /** Saves presentation state alongside Chromium's window and tab model state. */
++    public void saveAeriToolbarState(Bundle state) {
++        if (mAeriToolbar == null) return;
++        state.putBoolean("aeri.tabs_visible", mAeriToolbar.isTabsRequested());
++        Integer focusedTabId = mAeriToolbar.focusedTabId();
++        if (focusedTabId != null) state.putInt("aeri.tabs_focus", focusedTabId);
++        Integer setupStep = mAeriToolbar.setupStepToSave();
++        if (setupStep != null) state.putInt("aeri.setup_step", setupStep);
++    }
++
++    private void removeAeriStartupCover() {
++        if (mAeriStartupCover != null && mAeriStartupCover.getParent() instanceof ViewGroup) {
++            AeriToolbar.dismissStartupCover(mAeriStartupCover);
++        }
++        mAeriStartupCover = null;
++    }
++
++    private void updateAeriTopToolbarVisibility(boolean urlFocused) {
++        if (!mAeriOwnsToolbar) return;
++        boolean hidden = !urlFocused;
++        if (mAeriToolbarHidden == hidden) return;
++        mAeriToolbarHidden = hidden;
++        updateToolbarSceneLayerSuppression();
++        mProgressBarContainer.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
++        mToolbar.setAeriToolbarHidden(hidden);
++    }
++
++    private void attachBottomAppBar(
++            ScrollingBottomViewResourceFrameLayout container,
++            BottomControlsContentDelegate contentDelegate,
++            int height) {
++        assert mLayoutManager != null;
++        var delegateSupplier = new OneshotSupplierImpl<BottomControlsContentDelegate>();
++        delegateSupplier.set(contentDelegate);
+         var bottomAppBarCoordinator =
+                 new BottomControlsCoordinator(
+                         mWindowAndroid,
+@@ -2697,12 +2852,10 @@ public class ToolbarManager
+                         mFullscreenManager,
+                         mEdgeToEdgeControllerSupplier,
+                         mActivityTabProvider.asObservable(),
+-                        (ScrollingBottomViewResourceFrameLayout) bottomAppBarContainer,
++                        container,
+                         LayerType.BOTTOM_APP_BAR,
+-                        BottomBarUtils.getBottomBarHeight(
+-                                mActivity,
+-                                mToolbarPositionSupplier.get() == ControlsPosition.BOTTOM),
+-                        bottomBarContainerOneshotSupplier,
++                        height,
++                        delegateSupplier,
+                         mTabObscuringHandler,
+                         mLayoutManager.getOverlayPanelManager().getPanelStateSupplier(),
+                         mBottomBarConstraintsSupplier,
+@@ -3148,6 +3301,8 @@ public class ToolbarManager
+             bottomAppBarCoordinator.destroy();
+             mBottomAppBarCoordinatorSupplier = null;
+         }
++        mAeriToolbar = null;
++        removeAeriStartupCover();
+ 
+         if (mLocationBar != null) {
+             mLocationBar.destroy();
+@@ -3372,6 +3527,7 @@ public class ToolbarManager
+         }
+ 
+         mToolbar.onUrlFocusChange(hasFocus);
++        updateAeriTopToolbarVisibility(hasFocus);
+ 
+         if (mFindToolbarManager != null && hasFocus) mFindToolbarManager.hideToolbar();
+ 
+@@ -3616,6 +3772,10 @@ public class ToolbarManager
+      */
+     @Override
+     public void beginFuseboxInput(AutocompleteInput input) {
++        if (mAeriOwnsToolbar) {
++            if (mAeriToolbar != null) mAeriToolbar.editCurrentAddress(input.getUserText());
++            return;
++        }
+         if (mIsDestroyed || mLocationBar == null || mLocationBar.getOmniboxStub() == null) return;
+         assumeNonNull(mLocationBar.getOmniboxStub()).beginInput(input);
+     }
+@@ -4072,7 +4232,8 @@ public class ToolbarManager
+     }
+ 
+     private void updateToolbarSceneLayerSuppression() {
+-        mSuppressToolbarSceneLayerSupplier.set(mIsXrFsm || mIsVerticalTabsHiddenDueToNarrow);
++        mSuppressToolbarSceneLayerSupplier.set(
++                mIsXrFsm || mIsVerticalTabsHiddenDueToNarrow || mAeriToolbarHidden);
+     }
+ 
+     @VisibleForTesting
+diff --git a/chrome/browser/ui/android/bottombar/BUILD.gn b/chrome/browser/ui/android/bottombar/BUILD.gn
+index 8ffda32e693..2ddec7edb6c 100644
+--- a/chrome/browser/ui/android/bottombar/BUILD.gn
++++ b/chrome/browser/ui/android/bottombar/BUILD.gn
+@@ -37,6 +37,7 @@ android_library("config_java") {
+   sources = [ "java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java" ]
+   deps = [
+     "//base:build_info_java",
++    "//base:command_line_java",
+     "//base:metrics_java",
+     "//base:resetters_java",
+     "//base:tristate_java",
+diff --git a/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java b/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
+index 790a575535d..ab11d2e2adb 100644
+--- a/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
++++ b/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
+@@ -8,6 +8,7 @@ import android.content.Context;
+ 
+ import androidx.annotation.IntDef;
+ 
++import org.chromium.base.CommandLine;
+ import org.chromium.base.DeviceInfo;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.base.TriState;
+@@ -115,6 +116,13 @@ public class BottomBarConfigUtils {
+ 
+     private BottomBarConfigUtils() {}
+ 
++    /** Returns whether the Aeri APK supplies the browsing toolbar. */
++    public static boolean isAeriToolbarEnabled(Context context) {
++        return "org.aeribrowser.dev".equals(context.getPackageName())
++                && (!CommandLine.isInitialized()
++                        || !CommandLine.getInstance().hasSwitch("disable-aeri-toolbar"));
++    }
++
+     /**
+      * Returns whether the bottom bar is enabled, i.e. the device and feature flag are eligible and
+      * the user has not turned it off in Settings. Most callers checking whether the bottom bar is
+@@ -129,7 +137,8 @@ public class BottomBarConfigUtils {
+      * and the form factor supports it. This does not take the user's Settings choice into account.
+      */
+     public static boolean isBottomBarEligible(Context context) {
+-        return !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
++        return !isAeriToolbarEnabled(context)
++                && !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
+                 && !DeviceInfo.isAutomotive()
+                 && ChromeFeatureList.sAndroidBottomBar.isEnabled();
+     }
+@@ -163,7 +172,8 @@ public class BottomBarConfigUtils {
+      * device must be a phone or foldable (not automotive or a non-foldable tablet).
+      */
+     public static boolean shouldMoveToolbarSettingsToAppearance(Context context) {
+-        return ChromeFeatureList.sAndroidBottomBar.isEnabled()
++        return !isAeriToolbarEnabled(context)
++                && ChromeFeatureList.sAndroidBottomBar.isEnabled()
+                 && !DeviceInfo.isAutomotive()
+                 && (DeviceInfo.isFoldable()
+                         || !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context))
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+index 9818452d445..633c6bbb6cd 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+@@ -167,6 +167,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+     private final int mIndexOfLocationBarInToolbar;
+     private int mLayerYOffset = UNSPECIFIED_TOOLBAR_OFFSET;
+     private boolean mIsHairlineVisible = true;
++    private boolean mAeriToolbarHidden;
+ 
+     private @Nullable NonNullObservableSupplier<Boolean> mIsVerticalTabsActiveSupplier;
+     private @Nullable NonNullObservableSupplier<Boolean> mIsGlicPinnedSupplier;
+@@ -1098,6 +1099,15 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+         mControlContainer.onContentViewScrollingStateChanged(scrolling);
+     }
+ 
++    /** Keeps the stock toolbar out of the viewport while the Aeri shell owns browsing. */
++    public void setAeriToolbarHidden(boolean hidden) {
++        if (mAeriToolbarHidden == hidden) return;
++        mAeriToolbarHidden = hidden;
++        mControlContainer.getView().findViewById(R.id.toolbar_container)
++                .setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
++        mTopControlsStacker.requestLayerUpdateSync(false);
++    }
++
+     // TopControlLayer implementation:
+ 
+     @Override
+@@ -1112,7 +1122,7 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+ 
+     @Override
+     public int getTopControlVisibility() {
+-        if (mBrowserControls.getControlsPosition() != ControlsPosition.TOP) {
++        if (mAeriToolbarHidden || mBrowserControls.getControlsPosition() != ControlsPosition.TOP) {
+             return TopControlVisibility.HIDDEN;
+         }
+         return TopControlVisibility.VISIBLE;

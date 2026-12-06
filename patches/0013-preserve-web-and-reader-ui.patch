@@ -1,0 +1,133 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextualsearch/ContextualSearchTabHelper.java b/chrome/android/java/src/org/chromium/chrome/browser/contextualsearch/ContextualSearchTabHelper.java
+index a0fae8896e1..1d1a807a124 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextualsearch/ContextualSearchTabHelper.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextualsearch/ContextualSearchTabHelper.java
+@@ -24,6 +24,7 @@ import org.chromium.base.supplier.NullableObservableSupplier;
+ import org.chromium.base.supplier.OneShotCallback;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.compositor.overlay_panel.OverlayPanel.StateChangeReason;
+ import org.chromium.chrome.browser.firstrun.FirstRunStatus;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -430,6 +431,7 @@ public class ContextualSearchTabHelper
+      * @return whether Contextual Search is enabled and active in this tab.
+      */
+     private boolean isContextualSearchActive(WebContents webContents) {
++        if (mTab != null && AeriPopupStyle.enabled(mTab.getContext())) return false;
+         if (CommandLine.getInstance().hasSwitch(ChromeSwitches.DISABLE_CONTEXTUAL_SEARCH)) {
+             return false;
+         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+index 31f8c30cc2a..e85a0d6bb95 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabImpl.java
+@@ -209,6 +209,7 @@ class TabImpl implements Tab {
+ 
+     /** The current native page (e.g. chrome-native://newtab), or {@code null} if there is none. */
+     private @Nullable NativePage mNativePage;
++    private boolean mAeriNativePreview;
+ 
+     private @Nullable ActivityStateListener mDetachedNativePageFreezeListener;
+ 
+@@ -871,7 +872,7 @@ class TabImpl implements Tab {
+ 
+     @Override
+     public void freezeNativePage() {
+-        if (!hasLiveNativePage()) return;
++        if (!hasLiveNativePage() || mAeriNativePreview) return;
+         View view = mNativePage.getView();
+         if (view == null || view.getParent() != null) {
+             return;
+@@ -2247,6 +2248,7 @@ class TabImpl implements Tab {
+ 
+     /** Add a new navigation entry for the current URL and page title. */
+     void pushNativePageStateToNavigationEntry() {
++        if (mAeriNativePreview) return;
+         assert mNativeTabAndroid != 0 && getNativePage() != null;
+         TabImplJni.get()
+                 .setActiveNavigationEntryTitleForUrl(
+@@ -2698,12 +2700,37 @@ class TabImpl implements Tab {
+      * @param nativePage The {@link NativePage} to show.
+      */
+     void showNativePage(NativePage nativePage) {
++        showNativePage(nativePage, false);
++    }
++
++    /** Shows a browser-owned view while retaining the active search document and its history. */
++    boolean setAeriNativePreview(@Nullable String url) {
++        if (url == null) {
++            if (!mAeriNativePreview) return false;
++            showRenderedPage();
++            return true;
++        }
++        if (mDelegateFactory == null || isOffTheRecord() || isDestroyed() || getWebContents() == null) {
++            return false;
++        }
++        var requested = new GURL(url);
++        if (!NativePage.AERI_AI_HOST.equals(requested.getHost())
++                || !"chrome-native".equals(requested.getScheme())) return false;
++        var page = mDelegateFactory.createNativePage(url, null, this, null);
++        if (page == null) return false;
++        showNativePage(page, true);
++        updateTitle();
++        return true;
++    }
++
++    private void showNativePage(NativePage nativePage, boolean preview) {
+         assert nativePage != null;
+         if (mNativePage == nativePage) return;
+         // The new page must be installed after the old one is detached but before observers are
+         // notified and the old page is destroyed.
+         NativePage previousNativePage = detachCurrentNativePage();
+         mNativePage = nativePage;
++        mAeriNativePreview = preview;
+         if (hasLiveNativePage()) {
+             View view = mNativePage.getView();
+             assumeNonNull(view);
+@@ -2752,6 +2779,7 @@ class TabImpl implements Tab {
+                 view.removeOnAttachStateChangeListener(mAttachStateChangeListener);
+             }
+             mNativePage = null;
++            mAeriNativePreview = false;
+             mWaitingOnBgColorAfterHidingNativePage = true;
+         }
+         return previousNativePage;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabUtils.java
+index d30c7839246..3dce1a67c7b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabUtils.java
+@@ -46,6 +46,11 @@ public class TabUtils {
+     // Do not instantiate this class.
+     private TabUtils() {}
+ 
++    /** Temporarily shows an Aeri result while preserving the loaded web search. */
++    public static boolean setAeriNativePreview(Tab tab, @Nullable String url) {
++        return tab instanceof TabImpl impl && impl.setAeriNativePreview(url);
++    }
++
+     /** Returns whether the given tab is initialized and not destroyed. */
+     @Contract("null -> false")
+     public static boolean isValid(@Nullable Tab tab) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
+index 6a95f038b9d..957199ed426 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java
+@@ -38,6 +38,7 @@ import org.chromium.chrome.browser.ntp.NewTabPage;
+ import org.chromium.chrome.browser.ntp_customization.NtpCustomizationConfigManager;
+ import org.chromium.chrome.browser.ntp_customization.NtpCustomizationConfigManager.HomepageStateListener;
+ import org.chromium.chrome.browser.ntp_customization.NtpCustomizationUtils.NtpBackgroundType;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.ntp_customization.theme.chrome_colors.NtpThemeColorInfo;
+ import org.chromium.chrome.browser.ntp_customization.theme.upload_image.BackgroundImageInfo;
+ import org.chromium.chrome.browser.omnibox.UrlFocusChangeListener;
+@@ -260,7 +261,8 @@ public class StatusBarColorController
+                         // theme color. In this case, the theme color might not change, and thus
+                         // #onDidChangeThemeColor
+                         // might not get called.
+-                        if (mShouldUpdateStatusBarColorForNtp
++                        if (AeriPopupStyle.enabled(mActivity)
++                                || mShouldUpdateStatusBarColorForNtp
+                                 || newShouldUpdateStatusBarColorForNtp) {
+                             updateStatusBarColor();
+                         }

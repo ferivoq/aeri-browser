@@ -1,0 +1,8 @@
+.env*
+.sites/
+.openai/
+node_modules/
+*.tar.gz
+qa/
+dist/
+.astro/

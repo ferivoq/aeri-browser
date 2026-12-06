@@ -1,0 +1,33 @@
+---
+import Icon from '../Icon.astro';
+import ScreenCapture from './ScreenCapture.astro';
+import { screenshots } from '../../data/screenshots';
+---
+<section class="screenshots" id="screenshots" aria-labelledby="screenshots-title">
+  <div class="section-title">
+    <h2 id="screenshots-title">Screenshots</h2>
+    <div class="shot-tabs" role="group" aria-label="Choose an app screenshot">
+      {screenshots.map((shot, index) => (
+        <button type="button" data-shot-select={index} aria-label={shot.title} aria-pressed={index === 0 ? 'true' : 'false'}>
+          <Icon name={shot.icon} /><span>{shot.shortTitle ?? shot.title}</span>
+        </button>
+      ))}
+    </div>
+    <button type="button" class="shot-playback" aria-controls="shot-rail" aria-label="Pause slideshow" hidden><span aria-hidden="true"></span></button>
+  </div>
+  <div class="tab-overview" data-enter>
+    <div class="shot-rail" id="shot-rail" tabindex="0" aria-label="App screenshots; use left and right keys to browse">
+      {screenshots.map((shot, index) => (
+        <figure class:list={['shot-card', { 'is-active': index === 0 }]} data-shot-index={index}>
+          <figcaption><Icon name={shot.icon} /><span>{shot.title}</span></figcaption>
+          <a class="shot-preview" href={`assets/screens/full/${shot.slug}.webp`} data-preview data-preview-title={shot.title} aria-label={`Preview ${shot.title}`}>
+            <ScreenCapture
+              slug={shot.slug} alt={shot.alt} loading="lazy"
+              sizes="(max-width: 650px) min(228px, calc(100vw - 106px)), clamp(200px, 22vw, 256px)"
+            />
+          </a>
+        </figure>
+      ))}
+    </div>
+  </div>
+</section>

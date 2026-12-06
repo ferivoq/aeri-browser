@@ -1,0 +1,20 @@
+---
+import Icon from '../Icon.astro';
+
+interface Props {
+  id: string;
+  icon: string;
+  title: string;
+}
+const { id, icon, title } = Astro.props;
+---
+<div class="feature-row">
+  <button type="button" class="feature-toggle" aria-expanded="false" aria-controls={id}>
+    <Icon name={icon} />
+    <span class="feature-label">{title}</span>
+    <span class="expand-mark" aria-hidden="true"></span>
+  </button>
+  <div class="feature-copy" id={id}>
+    <div><p><slot /></p></div>
+  </div>
+</div>

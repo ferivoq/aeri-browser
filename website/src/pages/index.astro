@@ -1,0 +1,18 @@
+---
+import '../styles/home.css';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Hero from '../components/home/Hero.astro';
+import ScreenshotGallery from '../components/home/ScreenshotGallery.astro';
+import Features from '../components/home/Features.astro';
+import Project from '../components/home/Project.astro';
+import Faq from '../components/home/Faq.astro';
+import SheetTemplates from '../components/home/SheetTemplates.astro';
+---
+<BaseLayout page="home">
+  <Hero />
+  <ScreenshotGallery />
+  <Features />
+  <Project />
+  <Faq />
+  <SheetTemplates slot="templates" />
+</BaseLayout>

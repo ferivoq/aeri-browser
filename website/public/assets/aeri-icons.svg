@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg"><!-- Native Aeri/Chromium icons. BSD-3-Clause. See ../THIRD_PARTY_NOTICES.txt. -->
+<symbol id="tabs" viewBox="0 0 24 24">
+<path fill="currentColor" d="M4,18H20V10H13V6H4V18ZM4,20C3.45,20 2.975,19.808 2.575,19.425C2.192,19.025 2,18.55 2,18V6C2,5.45 2.192,4.983 2.575,4.6C2.975,4.2 3.45,4 4,4H20C20.55,4 21.017,4.2 21.4,4.6C21.8,4.983 22,5.45 22,6V18C22,18.55 21.8,19.025 21.4,19.425C21.017,19.808 20.55,20 20,20H4ZM4,18V6V18Z"/>
+</symbol>
+<symbol id="bookmark" viewBox="0 0 24 24">
+<path fill="currentColor" d="M17,3H7c-1.1,0 -2,0.9 -2,2v16l7,-3l7,3V5c0,-1.1 -0.9,-2 -2,-2zM17,18l-5,-2.18L7,18V5h10z"/>
+</symbol>
+<symbol id="reader" viewBox="0 0 24 24">
+<path fill="currentColor" d="M19,2H5c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2ZM19,20H5V4h14v16ZM7,7h10v2H7zm0,4h10v2H7zm0,4h6v2H7z"/>
+</symbol>
+<symbol id="settings" viewBox="0 0 960 960">
+<path fill="currentColor" d="M370,880L354,752Q341,747 329.5,740Q318,733 307,725L188,775L78,585L181,507Q180,500 180,493.5Q180,487 180,480Q180,473 180,466.5Q180,460 181,453L78,375L188,185L307,235Q318,227 330,220Q342,213 354,208L370,80L590,80L606,208Q619,213 630.5,220Q642,227 653,235L772,185L882,375L779,453Q780,460 780,466.5Q780,473 780,480Q780,487 780,493.5Q780,500 778,507L881,585L771,775L653,725Q642,733 630,740Q618,747 606,752L590,880L370,880ZM482,620Q540,620 581,579Q622,538 622,480Q622,422 581,381Q540,340 482,340Q423,340 382.5,381Q342,422 342,480Q342,538 382.5,579Q423,620 482,620Z"/>
+</symbol>
+<symbol id="shield" viewBox="0 0 960 960">
+<path fill="currentColor" d="M480,880Q341,845 250.5,720.5Q160,596 160,444L160,200L480,80L800,200L800,444Q800,596 709.5,720.5Q619,845 480,880ZM480,796Q584,763 652,664Q720,565 720,444L720,255L480,165L240,255L240,444Q240,565 308,664Q376,763 480,796ZM480,480Q480,480 480,480Q480,480 480,480L480,480L480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Z"/>
+</symbol>
+<symbol id="history" viewBox="0 0 24 24">
+<path fill="currentColor" d="M13,3a9,9 0,0 0,-9 9H1l3.9,3.9l0.1,0.1l4,-4H6a7,7 0,1 1,2.05 4.95l-1.42,1.42A9,9 0,1 0,13 3zm-1,5v4.5l3.85,2.29l0.9,-1.49L13.5,11.4V8z"/>
+</symbol>
+<symbol id="bolt" viewBox="0 0 24 24">
+<path fill="currentColor" d="M14,2L5,13h6l-1,9 9,-12h-6z"/>
+</symbol>
+<symbol id="download" viewBox="0 0 960 960">
+<path fill="currentColor" d="M160,880L160,800L800,800L800,880L160,880ZM480,720L200,360L360,360L360,80L600,80L600,360L760,360L480,720Z"/>
+</symbol>
+<symbol id="sparkle" viewBox="0 0 24 24">
+<path fill="currentColor" d="M12,1.5L14.5,8.5L21.5,11L14.5,13.5L12,20.5L9.5,13.5L2.5,11L9.5,8.5ZM19,15L20.1,18L23,19.1L20.1,20.2L19,23L17.9,20.2L15,19.1L17.9,18Z"/>
+</symbol>
+<symbol id="check" viewBox="0 0 24 24">
+<path fill="currentColor" d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/>
+</symbol>
+<!-- Website navigation -->
+<symbol id="appearance" viewBox="0 0 24 24">
+<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="currentColor" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/>
+</symbol>
+<symbol id="find" viewBox="0 0 24 24">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/></g>
+</symbol>
+<symbol id="image" viewBox="0 0 24 24">
+<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 18 5-6 3.5 4 3.5-5 5 6"/></g><circle cx="8" cy="9" r="1.5" fill="currentColor"/>
+</symbol>
+<symbol id="branch" viewBox="0 0 24 24">
+<g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="5" r="2.5"/><circle cx="7" cy="19" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M7 7.5v9M18 8.5c0 5-6 7-11 7"/></g>
+</symbol>
+<symbol id="help" viewBox="0 0 24 24">
+<g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M9.3 9a2.8 2.8 0 0 1 5.5.5c0 2.5-2.8 2.7-2.8 5"/></g><circle cx="12" cy="17.3" r="1" fill="currentColor"/>
+</symbol>
+</svg>

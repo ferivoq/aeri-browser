@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Aeri Browser Authors
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Exercise the installed Aeri development build on one authorized Android device."""
+
+import argparse
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+from threading import Thread
+import time
+from xml.etree import ElementTree
+
+PACKAGE = "org.aeribrowser.dev"
+TITLES = {"/alpha": "Aeri smoke Alpha", "/bravo": "Aeri smoke Bravo"}
+REQUESTS = Counter()
+DUMP_PATH = f"/data/local/tmp/aeri-device-smoke-{os.getpid()}.xml"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.partition("?")[0]
+        if path not in TITLES:
+            self.send_error(404)
+            return
+
+        REQUESTS[path] += 1
+        body = (
+            '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f"<title>{TITLES[path]}</title><h1>{TITLES[path]}</h1>"
+            '<div style="height:950px"></div><h2>Aeri scroll destination</h2>'
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+def bounds(node):
+    return tuple(int(value) for value in re.findall(r"\d+", node["bounds"]))
+
+
+def label(node):
+    return node.get("content-desc") or node.get("text", "")
+
+
+def control(nodes, description):
+    return next(
+        (node for node in nodes if label(node) == description and node.get("clickable") == "true"),
+        None,
+    )
+
+
+def input_field(nodes):
+    return next(
+        (node for node in nodes if node.get("resource-id", "").endswith(":id/aeri_search_input")),
+        None,
+    )
+
+
+def browser_view(nodes):
+    return next((node for node in nodes if node.get("class") == "android.webkit.WebView"), None)
+
+
+def browsing(nodes, text):
+    return control(nodes, "Page info") and input_field(nodes) is None and has_text(nodes, text)
+
+
+def has_text(nodes, text):
+    return any(text in label(node) for node in nodes)
+
+
+class AeriNotForeground(RuntimeError):
+    pass
+
+
+class Device:
+    def __init__(self, adb, screenshots, serial=None):
+        self.adb = adb
+        self.screenshots = screenshots
+        self.transport = ["-s", serial] if serial else ["-d"]
+
+    def run(self, *args, check=True, timeout=20):
+        return subprocess.run(
+            [self.adb, *self.transport, *args], capture_output=True, timeout=timeout, check=check,
+        ).stdout
+
+    def require_foreground(self):
+        activities = self.run("shell", "dumpsys", "activity", "activities").decode()
+        if not any(PACKAGE + "/" in line and "topResumedActivity=" in line for line in activities.splitlines()):
+            raise AeriNotForeground("Aeri is no longer the foreground activity")
+
+    def snapshot(self):
+        self.require_foreground()
+        self.run("shell", "uiautomator", "dump", DUMP_PATH)
+        dump = self.run("exec-out", "cat", DUMP_PATH)
+        tree = ElementTree.fromstring(dump)
+        self.rotation = int(tree.attrib["rotation"])
+        return [node.attrib for node in tree.iter("node")
+                if node.get("package") == PACKAGE]
+
+    def wait(self, description, predicate, timeout=25):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                nodes = self.snapshot()
+            except (AeriNotForeground, subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError):
+                time.sleep(0.4)
+                continue
+            if predicate(nodes):
+                print(f"PASS {description}", flush=True)
+                return nodes
+            time.sleep(0.4)
+        raise RuntimeError(f"Timed out waiting for {description}")
+
+    def tap(self, node):
+        if node is None or node.get("enabled") != "true":
+            raise RuntimeError("The expected control is unavailable")
+        self.require_foreground()
+        left, top, right, bottom = bounds(node)
+        self.run("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+    def back(self):
+        self.run("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    def keyboard_visible(self):
+        state = self.run("shell", "dumpsys", "input_method").decode()
+        return "mInputShown=true" in state or "isInputViewShown=true" in state
+
+    def open_page_info(self, nodes):
+        self.tap(control(nodes, "Page info"))
+        return self.wait("Page info has navigation actions",
+                         lambda screen: control(screen, "Copy link") and control(screen, "Site Settings"))
+
+    def open_search(self, nodes, action):
+        self.tap(control(nodes, action))
+        return self.wait("Search focuses the native field",
+                         lambda screen: input_field(screen) and input_field(screen).get("focused") == "true")
+
+    def submit(self, text):
+        self.run("shell", "input", "text", shlex.quote(text.replace(" ", "%s")))
+        self.wait("the search field received the full input",
+                  lambda nodes: input_field(nodes) and input_field(nodes).get("text") == text)
+        self.run("shell", "input", "keyevent", "KEYCODE_ENTER")
+
+    def capture(self, name):
+        if self.screenshots is None:
+            return
+        self.require_foreground()
+        self.screenshots.mkdir(parents=True, exist_ok=True)
+        (self.screenshots / f"{name}.png").write_bytes(self.run("exec-out", "screencap", "-p"))
+
+    def launch(self, url):
+        result = self.run(
+            "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, "-p", PACKAGE,
+        ).decode()
+        if "Status: ok" not in result:
+            raise RuntimeError(f"Android did not open the test URL:\n{result.strip()}")
+        time.sleep(1.5)
+
+
+def exercise(device, base):
+    device.launch("https://weeb.hu/")
+    nodes = device.wait("weeb.hu renders in Chromium", lambda screen: browsing(screen, "Friss hírek"))
+    assert not any(node.get("resource-id", "").endswith(":id/url_bar") for node in nodes)
+    device.capture("page")
+
+    nodes = device.open_page_info(nodes)
+    assert control(nodes, "Edit address for weeb.hu")
+    device.capture("page-info")
+    device.back()
+    nodes = device.wait("Back dismisses Page info and keeps the page",
+                        lambda screen: browsing(screen, "Friss hírek"))
+
+    search_nodes = device.open_search(nodes, "New tab")
+    assert device.keyboard_visible()
+    field_bottom = bounds(input_field(search_nodes))[3]
+    assert field_bottom < bounds(browser_view(nodes))[3] * 0.78, "Search is behind the keyboard"
+    print("PASS the search field is visible above the Android IME", flush=True)
+    device.run("shell", "input", "text", "weeb")
+    device.wait("Search suggests the real open weeb.hu tab", lambda screen:
+                input_field(screen) and any(node.get("clickable") == "true"
+                                            and "weeb.hu" in label(node) for node in screen))
+    device.capture("search")
+    device.back()
+    device.wait("hiding the keyboard keeps Search open",
+                lambda screen: input_field(screen) and not device.keyboard_visible())
+    device.capture("search-without-keyboard")
+    device.back()
+    nodes = device.wait("Back cancels Search without changing the active tab",
+                        lambda screen: browsing(screen, "Friss hírek"))
+
+    device.open_search(nodes, "New tab")
+    device.submit(base + "/alpha")
+    nodes = device.wait("a submitted URL creates a real tab", lambda screen: browsing(screen, TITLES["/alpha"]))
+    before = REQUESTS["/alpha"]
+    nodes = device.open_page_info(nodes)
+    assert REQUESTS["/alpha"] == before
+    assert control(nodes, "Go back").get("enabled") == "false"
+    print("PASS opening Page info preserves the loaded document", flush=True)
+
+    device.open_search(nodes, "Edit address for 127.0.0.1")
+    device.submit(base + "/bravo")
+    nodes = device.wait("editing the address navigates the current tab",
+                        lambda screen: browsing(screen, TITLES["/bravo"]))
+    nodes = device.open_page_info(nodes)
+    assert control(nodes, "Go forward").get("enabled") == "false"
+    device.tap(control(nodes, "Go back"))
+    nodes = device.wait("Back traverses the real tab history",
+                        lambda screen: browsing(screen, TITLES["/alpha"]))
+    nodes = device.open_page_info(nodes)
+    device.tap(control(nodes, "Go forward"))
+    nodes = device.wait("Forward restores Bravo", lambda screen: browsing(screen, TITLES["/bravo"]))
+
+    nodes = device.open_page_info(nodes)
+    before = REQUESTS["/bravo"]
+    device.tap(control(nodes, "Reload"))
+    nodes = device.wait("Reload makes a new request",
+                        lambda screen: REQUESTS["/bravo"] > before and browsing(screen, TITLES["/bravo"]))
+
+    left, top, right, bottom = bounds(browser_view(nodes))
+    center = str((left + right) // 2)
+    device.run("shell", "input", "swipe", center, str(bottom - 260), center, str(top + 230), "400")
+    device.wait("the web viewport scrolls", lambda screen: any(
+        label(node) == "Aeri scroll destination" and bounds(node)[1] < bounds(node)[3]
+        for node in screen
+    ))
+
+
+def exercise_new_tab(device, base):
+    path = "/new-tab-check"
+    title = f"Aeri tab check {base.rsplit(':', 1)[-1]}"
+    TITLES[path] = title
+    device.launch(base + path)
+
+    def returned_to_page(nodes):
+        return control(nodes, "Page info") and input_field(nodes) is None
+
+    nodes = device.wait("the local page loaded in Aeri",
+                        lambda ns: REQUESTS[path] > 0 and returned_to_page(ns))
+    stock_ids = {"ntp_content", "feed_stream_recycler_view", "search_provider_logo", "url_bar"}
+    for action, incognito in [("Plus", False), ("Ctrl+T", False), ("Private shortcut", True)]:
+        if action == "Plus":
+            device.tap(control(nodes, "New tab"))
+        elif action == "Ctrl+T":
+            device.run("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_T")
+        else:
+            device.run("shell", "am", "start", "-W", "-a",
+                       "org.chromium.chrome.browser.incognito.OPEN_PRIVATE_TAB", "-p", PACKAGE)
+        mode_switch = "Turn off incognito search" if incognito else "Turn on incognito search"
+        nodes = device.wait(f"{action} opens Aeri Search in the requested mode",
+                            lambda ns: input_field(ns) and control(ns, mode_switch))
+        assert not any(n.get("resource-id", "").split("/")[-1] in stock_ids for n in nodes)
+        device.capture("search-" + action.lower().replace(" ", "-"))
+        device.tap(control(nodes, "Close search"))
+        nodes = device.wait("cancel returns directly to the original page",
+                            returned_to_page)
+
+    device.tap(control(nodes, "Show tabs"))
+    nodes = device.wait("the original tab is in the overview",
+                        lambda ns: control(ns, "Close tab " + title))
+    assert not control(nodes, "Close tab New tab")
+    device.capture("tab-overview")
+    device.tap(control(nodes, "Close tab " + title))
+    print("PASS closed the local fixture tab", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", default=str(ROOT / ".aeri/upstream/src/third_party/android_sdk/public/platform-tools/adb"))
+    parser.add_argument("--serial", help="ADB device serial, wireless endpoint, or emulator serial")
+    parser.add_argument("--screenshots", type=Path)
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--motion", type=Path, metavar="OUTPUT_DIR",
+                        help="Record and verify both bottom-bar styles against a local image fixture")
+    suite.add_argument("--phone-regression", action="store_true",
+                       help="Check language, VIEW intents, rotation, fullscreen and filtering")
+    suite.add_argument("--new-tab-regression", action="store_true",
+                       help="Check Plus, Ctrl+T, Android private-tab intents, and cancellation")
+    parser.add_argument("--fixture-host", help="Address the device uses to reach the fixture, e.g. 10.0.2.2")
+    parser.add_argument("--listen", default="127.0.0.1", help="Host interface for the fixture server")
+    args = parser.parse_args()
+    device = Device(args.adb, args.screenshots, args.serial)
+    if args.motion:
+        from aeri_motion_smoke import MotionFixture, exercise_motion
+        handler = MotionFixture
+    elif args.phone_regression:
+        from aeri_phone_smoke import PhoneFixture, exercise_phone
+        PhoneFixture.prepare()
+        handler = PhoneFixture
+    else:
+        handler = Fixture
+    fixture = ThreadingHTTPServer((args.listen, 0), handler)
+    Thread(target=fixture.serve_forever, daemon=True).start()
+    reverse = None
+    try:
+        if args.fixture_host:
+            base = f"http://{args.fixture_host}:{fixture.server_port}"
+        else:
+            port = device.run("reverse", "--no-rebind", "tcp:0", f"tcp:{fixture.server_port}").decode().strip()
+            if not port.isdigit():
+                raise RuntimeError("ADB did not allocate a test HTTP port")
+            reverse = f"tcp:{port}"
+            base = f"http://127.0.0.1:{port}"
+        if args.motion:
+            exercise_motion(device, base, args.motion)
+        elif args.phone_regression:
+            exercise_phone(device, base, PACKAGE, control, label)
+        elif args.new_tab_regression:
+            exercise_new_tab(device, base)
+        else:
+            exercise(device, base)
+    finally:
+        if reverse is not None:
+            device.run("reverse", "--remove", reverse, check=False)
+        device.run("shell", "rm", "-f", DUMP_PATH, check=False)
+        fixture.shutdown()
+        fixture.server_close()
+
+
+if __name__ == "__main__":
+    main()

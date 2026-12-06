@@ -1,0 +1,68 @@
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
+index bda8d2b45a6..acd9634d1fa 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java
+@@ -11,20 +11,54 @@ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ 
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.util.ColorUtils;
++import org.chromium.url.GURL;
++
++import java.util.Objects;
++import java.util.WeakHashMap;
+ 
+ /** A client to provide dark mode information for a given WebContents. */
+ @NullMarked
+ @JNINamespace("night_mode")
+ public class WebContentsThemeClient {
++    // Aeri owns the saved preferences. The renderer override applies to one
++    // WebContents while its top-level page is on the selected origin.
++    private record AeriColorScheme(GURL origin, boolean dark) {}
++
++    private static final WeakHashMap<WebContents, AeriColorScheme> sAeriColorSchemes =
++            new WeakHashMap<>();
++
++    public static void setAeriColorScheme(
++            WebContents webContents, @Nullable GURL origin, boolean dark) {
++        AeriColorScheme override = origin == null ? null : new AeriColorScheme(origin, dark);
++        AeriColorScheme previous =
++                override == null
++                        ? sAeriColorSchemes.remove(webContents)
++                        : sAeriColorSchemes.put(webContents, override);
++        if (!Objects.equals(previous, override)) {
++            webContents.notifyRendererPreferenceUpdate();
++        }
++    }
++
++    private static @Nullable AeriColorScheme getAeriColorScheme(WebContents webContents) {
++        AeriColorScheme override = sAeriColorSchemes.get(webContents);
++        return override != null
++                        && override.origin().equals(webContents.getLastCommittedUrl().getOrigin())
++                ? override
++                : null;
++    }
++
+     @CalledByNative
+     public static boolean isNightModeEnabled(
+             @JniType("content::WebContents*") WebContents webContents) {
+         if (webContents == null) return false;
++        AeriColorScheme override = getAeriColorScheme(webContents);
++        if (override != null) return override.dark();
+         WindowAndroid window = webContents.getTopLevelNativeWindow();
+         if (window == null) return false;
+         Context context = window.getContext().get();
+@@ -36,6 +70,8 @@ public class WebContentsThemeClient {
+     public static boolean isForceDarkWebContentEnabled(
+             @JniType("content::WebContents*") WebContents webContents) {
+         if (webContents == null) return false;
++        AeriColorScheme override = getAeriColorScheme(webContents);
++        if (override != null) return override.dark();
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.FORCE_WEB_CONTENTS_DARK_MODE)) {
+             return true;
+         }

@@ -1,0 +1,292 @@
+diff --git a/chrome/renderer/net/net_error_helper.cc b/chrome/renderer/net/net_error_helper.cc
+index 247c4b3090..95df46732a 100644
+--- a/chrome/renderer/net/net_error_helper.cc
++++ b/chrome/renderer/net/net_error_helper.cc
+@@ -62,6 +62,7 @@
+ #include "url/gurl.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
++#include "base/android/apk_info.h"
+ #include "chrome/common/offline_page_auto_fetcher.mojom.h"
+ #endif
+ 
+@@ -98,6 +99,14 @@ bool IsRunningInForcedAppMode() {
+       switches::kForceAppMode);
+ }
+ 
++void SetAeriErrorPageStyle(LocalizedError::PageState& state) {
++#if BUILDFLAG(IS_ANDROID)
++  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++    state.strings.Set("aeriErrorPage", true);
++  }
++#endif
++}
++
+ }  // namespace
+ 
+ NetErrorHelper::NetErrorHelper(RenderFrame* render_frame)
+@@ -225,6 +234,7 @@ LocalizedError::PageState NetErrorHelper::GenerateLocalizedErrorPage(
+         IsRunningInForcedAppMode(), RenderThread::Get()->GetLocale(),
+         IsExtensionExtendedErrorCode(error.extended_reason()),
+         &error_page_params_);
++    SetAeriErrorPageStyle(page_state);
+   }
+   std::string template_html =
+       ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(
+@@ -251,6 +261,7 @@ LocalizedError::PageState NetErrorHelper::UpdateErrorPage(
+       IsRunningInForcedAppMode(), RenderThread::Get()->GetLocale(),
+       IsExtensionExtendedErrorCode(error.extended_reason()),
+       &error_page_params_);
++  SetAeriErrorPageStyle(page_state);
+ 
+   std::string json = base::WriteJson(page_state.strings).value_or("");
+ 
+diff --git a/components/neterror/resources/neterror.css b/components/neterror/resources/neterror.css
+index dbdbeac156..0992da380f 100644
+--- a/components/neterror/resources/neterror.css
++++ b/components/neterror/resources/neterror.css
+@@ -701,3 +701,195 @@ html[dir='rtl'].offline .icon-offline {
+     display: none;
+   }
+ }
++
++/* Aeri's top-level error page keeps the existing localized actions and details. */
++html.aeri-error-page {
++  background: #39334f;
++  color-scheme: dark;
++}
++
++.aeri-error-page body {
++  --background-color: #39334f;
++  --error-code-color: #d3cadd;
++  --heading-color: #fbf6ff;
++  --link-color: #f4d4ff;
++  --primary-button-fill-color: #e5c9ee;
++  --primary-button-fill-color-active: #d3b5df;
++  --primary-button-text-color: #2f233a;
++  --secondary-button-border-color: #9081a3;
++  --secondary-button-fill-color: transparent;
++  --secondary-button-hover-fill-color: #4c425f;
++  --secondary-button-text-color: #f5eafa;
++  --small-link-color: #f5eafa;
++  --text-color: #e2d9ed;
++  margin: 0;
++}
++
++.aeri-error-page #main-frame-error {
++  align-items: center;
++  background: radial-gradient(ellipse at 50% 36%, #514063 0%, transparent 62%);
++  box-sizing: border-box;
++  display: flex;
++  flex-direction: column;
++  justify-content: center;
++  margin: 0;
++  max-width: none;
++  min-block-size: 100dvh;
++  padding: 36px 24px;
++  text-align: center;
++  width: 100%;
++}
++
++.aeri-error-page #main-content,
++.aeri-error-page #details {
++  flex: none;
++  max-inline-size: 400px;
++  padding: 0;
++  width: 100%;
++}
++
++.aeri-error-page .aeri-error-mark {
++  border: 1px solid #9b83b2;
++  border-radius: 36% 36% 45% 45%;
++  box-shadow: inset 0 0 28px #72558470, 0 8px 32px #21152f40;
++  color: #f4d4ff;
++  height: 104px;
++  margin: 0 auto clamp(26px, 6vh, 50px);
++  position: relative;
++  transform: rotate(-8deg);
++  width: 104px;
++}
++
++.aeri-error-page .aeri-error-mark::before,
++.aeri-error-page .aeri-error-mark::after {
++  background: currentColor;
++  border-radius: 6px;
++  content: '';
++  height: 15px;
++  position: absolute;
++  top: 29px;
++  width: 5px;
++}
++
++.aeri-error-page .aeri-error-mark::before {
++  left: 33px;
++}
++
++.aeri-error-page .aeri-error-mark::after {
++  right: 33px;
++}
++
++.aeri-error-page .aeri-error-mark span {
++  border: 3px solid transparent;
++  border-radius: 50%;
++  border-top-color: currentColor;
++  height: 20px;
++  left: 35px;
++  position: absolute;
++  top: 61px;
++  width: 28px;
++}
++
++.aeri-error-page h1 {
++  color: var(--heading-color);
++  font-size: clamp(24px, 6vw, 34px);
++  line-height: 1.17;
++  margin: 0 0 14px;
++}
++
++.aeri-error-page #main-message p {
++  font-size: 15px;
++  line-height: 1.55;
++  margin: 0 0 12px;
++}
++
++.aeri-error-page #suggestions-list a,
++.aeri-error-page .link-button {
++  color: var(--link-color);
++}
++
++.aeri-error-page .error-code {
++  color: var(--error-code-color);
++  font-size: 11px;
++  letter-spacing: .03em;
++  margin: 15px 0 0;
++}
++
++.aeri-error-page .nav-wrapper,
++.aeri-error-page #control-buttons {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++  justify-content: center;
++}
++
++.aeri-error-page #control-buttons[hidden] {
++  display: none;
++}
++
++.aeri-error-page .nav-wrapper {
++  background: transparent;
++  box-shadow: none;
++  margin: 20px 0 0;
++  padding: 0;
++  position: static;
++  width: auto;
++}
++
++.aeri-error-page .nav-wrapper button {
++  -webkit-tap-highlight-color: transparent;
++  border-radius: 28px;
++  float: none;
++  margin: 0;
++  min-height: 44px;
++  padding: 9px 20px;
++  touch-action: manipulation;
++  width: auto;
++}
++
++.aeri-error-page #reload-button:active {
++  background: var(--primary-button-fill-color-active);
++  transform: scale(.97);
++}
++
++.aeri-error-page .nav-wrapper button:focus-visible {
++  outline: 2px solid var(--heading-color);
++  outline-offset: 3px;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  .aeri-error-page #main-content,
++  .aeri-error-page .nav-wrapper {
++    animation: aeri-error-enter 240ms cubic-bezier(.2, .7, .25, 1) both;
++  }
++
++  .aeri-error-page .nav-wrapper {
++    animation-delay: 55ms;
++  }
++
++  .aeri-error-page #reload-button {
++    transition: background-color 150ms ease, transform 150ms ease;
++  }
++}
++
++@keyframes aeri-error-enter {
++  from {
++    opacity: 0;
++    transform: translateY(9px);
++  }
++
++  to {
++    opacity: 1;
++    transform: none;
++  }
++}
++
++.aeri-error-page #details {
++  color: var(--text-color);
++  text-align: start;
++}
++
++.aeri-error-page .suggestion-body {
++  color: var(--text-color);
++}
+diff --git a/components/neterror/resources/neterror.ts b/components/neterror/resources/neterror.ts
+index c638ccd028..1493731613 100644
+--- a/components/neterror/resources/neterror.ts
++++ b/components/neterror/resources/neterror.ts
+@@ -43,6 +43,7 @@ interface TemplateData {
+ 
+   // Properties that exist only when there is an actual error and not when
+   // visiting chrome://dino directly.
++  aeriErrorPage?: boolean;
+   details?: string;
+   hideDetails?: string;
+   suggestionsDetails?: Array<{header: string, body: string}>;
+@@ -246,7 +247,7 @@ function updateInitialInstruction(data: TemplateData) {
+   // in C++, such as net::ERR_INTERNET_DISCONNECTED) result in the dino game
+   // being shown. Other errors (e.g., 404, connection reset) do not have the
+   // dino game or the localized strings for it, so we skip this logic.
+-  if (!data.isOfflineError) {
++  if (!data.isOfflineError || (data.aeriErrorPage && !isSubFrame)) {
+     return;
+   }
+ 
+@@ -274,9 +275,15 @@ function onDocumentLoad() {
+ 
+ function onTemplateDataReceived(newData: TemplateData) {
+   lastData = newData;
++  if (newData.aeriErrorPage && !isSubFrame) {
++    document.documentElement.classList.add('aeri-error-page');
++    document.querySelector('meta[name="theme-color"]')?.setAttribute(
++        'content', '#39334f');
++  }
+   render(getHtml(lastData, showingDetails), getRequiredElement('content'));
+ 
+-  if (!isSubFrame && newData.iconClass === 'icon-offline') {
++  if (!isSubFrame && !newData.aeriErrorPage &&
++      newData.iconClass === 'icon-offline') {
+     document.documentElement.classList.add('offline');
+ 
+     // Set loadTimeData.data because it is used by the dino code.
+@@ -293,7 +300,9 @@ function getHtml(data: TemplateData, showingDetails: boolean) {
+   return html`
+     <div id="main-frame-error" class="interstitial-wrapper ${getMainFrameErrorCssClass(showingDetails)}">
+       <div id="main-content">
+-        <div class="icon ${getMainFrameErrorIconCssClass(data)}"></div>
++        ${data.aeriErrorPage && !isSubFrame ? html`
++          <div class="aeri-error-mark" aria-hidden="true"><span></span></div>
++        ` : html`<div class="icon ${getMainFrameErrorIconCssClass(data)}"></div>`}
+         <div id="main-message">
+           <h1>
+             <span .innerHTML="${data.heading.msg}"></span>

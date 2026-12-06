@@ -1,0 +1,146 @@
+/* The paper, ink and link colours are shared with Aeri's Android reader. */
+:root[data-palette="sepia"] { --paper: #f3e6ce; --text: #3b2b1b; --accent: #744120; }
+:root[data-palette="rose"]  { --paper: #f8e4e9; --text: #38262c; --accent: #81314c; }
+:root[data-palette="sky"]   { --paper: #e2eff8; --text: #233440; --accent: #235d82; }
+:root[data-palette="sage"]  { --paper: #e5eee2; --text: #253627; --accent: #316239; }
+
+:root:is([data-palette="sepia"], [data-palette="rose"], [data-palette="sky"], [data-palette="sage"]) {
+  color-scheme: light;
+  --surface: color-mix(in srgb, var(--paper) 93%, var(--text));
+  --group: color-mix(in srgb, var(--paper) 87%, var(--text));
+  --field: color-mix(in srgb, var(--paper) 77%, var(--text));
+  --muted: color-mix(in srgb, var(--text) 86%, var(--paper));
+  --subtle: color-mix(in srgb, var(--text) 80%, var(--paper));
+  --rule: color-mix(in srgb, var(--paper) 74%, var(--text));
+  --on-accent: #fff;
+  --stage: color-mix(in srgb, var(--paper) 75%, var(--accent));
+}
+
+:root[data-palette="custom"] {
+  color-scheme: var(--custom-scheme);
+  --paper: var(--custom-paper);
+  --surface: var(--custom-surface);
+  --group: var(--custom-group);
+  --field: var(--custom-field);
+  --text: var(--custom-text);
+  --muted: var(--custom-muted);
+  --subtle: var(--custom-subtle);
+  --rule: var(--custom-rule);
+  --accent: var(--custom-accent);
+  --on-accent: var(--custom-on-accent);
+  --stage: var(--custom-stage);
+}
+
+:root {
+  --reading-scale: 1;
+  --reading-measure: 66ch;
+  --intro-measure: 35ch;
+  --notes-measure: 58rem;
+}
+:root[data-width="narrow"] { --reading-measure: 53ch; --intro-measure: 28ch; --notes-measure: 48rem; }
+:root[data-width="wide"]   { --reading-measure: 80ch; --intro-measure: 46ch; --notes-measure: 70rem; }
+:root[data-font="sans"]  { --reading-face: system-ui, sans-serif; }
+:root[data-font="serif"] { --reading-face: Georgia, "Times New Roman", serif; }
+:root[data-font="mono"]  { --reading-face: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+:root[data-spacing="compact"] { --reading-leading: 1.4; }
+:root[data-spacing="relaxed"] { --reading-leading: 1.9; }
+
+:is(.hero-description, .feature-copy p, .project p, .faq p, .build-summary > p:first-child, .build-section p,
+    .release-steps, .requirements, .release-credits p, .info-note p, .install-steps p) {
+  font-family: var(--reading-face, inherit);
+  font-size: calc(var(--reading-base, 1rem) * var(--reading-scale));
+  line-height: var(--reading-leading, var(--reading-default-leading, 1.55));
+  max-inline-size: min(100%, var(--prose-measure, var(--reading-measure)));
+  overflow-wrap: break-word;
+}
+.hero-description {
+  --reading-base: clamp(1.05rem, 1.65vw, 1.25rem);
+  --reading-default-leading: 1.52;
+  --prose-measure: var(--intro-measure);
+}
+.feature-copy p { --reading-base: .9375rem; --reading-default-leading: 1.6; }
+.project-repo { --reading-base: .875rem; }
+.faq summary { font-family: var(--reading-face, inherit); font-size: calc(1rem * var(--reading-scale)); }
+.release-credits p { --reading-base: .875rem; }
+.info-note p, .install-steps p { --reading-default-leading: 1.65; }
+.release-main { width: min(100%, var(--notes-measure)); }
+
+@media (max-width: 680px) {
+  :root:not([data-width="narrow"], [data-width="wide"]) { --intro-measure: 40ch; }
+}
+
+/* Reader keeps the page's actions within reach while giving its text one column. */
+:root[data-reader="true"] {
+  --reading-column: min(100%, var(--reading-measure));
+  --reading-default-leading: 1.65;
+}
+[data-reader="true"] :is(.app-stage, .screenshots, .expand-mark) { display: none; }
+[data-reader="true"] :is(.hero, .features, .project, .faq, .release-main) {
+  width: var(--reading-column);
+  margin-inline: auto;
+}
+[data-reader="true"] .hero { display: block; padding: clamp(2rem, 4vw, 3.75rem) 0; border-radius: 0; background: none; }
+[data-reader="true"] .hero::before { display: none; }
+[data-reader="true"] .introduction h1,
+[data-reader="true"] .release-main h1 {
+  font: 600 clamp(2.5rem, 6vw, 4rem)/1.05 var(--reading-face, var(--display));
+  letter-spacing: -.05em;
+}
+[data-reader="true"] .introduction h1 span { display: inline; color: inherit; }
+[data-reader="true"] .hero-description {
+  --prose-measure: 100%;
+  margin-top: 1.25rem;
+  color: var(--text);
+}
+[data-reader="true"] :is(.section-title h2, .build-section h2) {
+  font-family: var(--reading-face, var(--display));
+  font-size: clamp(1.7rem, 4vw, 2.4rem);
+}
+[data-reader="true"] .feature-groups { display: block; }
+[data-reader="true"] .feature-group + .feature-group { margin-top: 2rem; }
+[data-reader="true"] .feature-group h3 {
+  font-family: var(--reading-face, inherit);
+  font-size: calc(1.125rem * var(--reading-scale));
+  font-weight: 650;
+  color: var(--accent);
+}
+[data-reader="true"] .settings-rows { border-top: 0; }
+[data-reader="true"] .faq-groups { grid-template-columns: 1fr; }
+[data-reader="true"] .faq-group { display: block; }
+[data-reader="true"] .faq-group h3 { margin-inline: 0; font: 600 calc(1.125rem * var(--reading-scale))/1.4 var(--reading-face, inherit); color: var(--accent); }
+[data-reader="true"] .project { grid-template-columns: 1fr; padding: 0; background: transparent; gap: 1rem; }
+[data-reader="true"] .project-heading :is(img, svg) { display: none; }
+[data-reader="true"] .project-heading { min-height: 0; }
+[data-reader="true"] .project-heading :is(h2,h3) { font-family: var(--reading-face, inherit); }
+[data-reader="true"] .faq-list { padding: 0; background: transparent; }
+[data-reader="true"] .feature-row { padding-block: .7rem; border: 0; background: transparent; }
+[data-reader="true"] .feature-toggle {
+  display: flex;
+  gap: .55em;
+  min-height: 0;
+  padding: 0;
+  font: 600 calc(1rem * var(--reading-scale))/1.4 var(--reading-face, system-ui);
+  opacity: 1;
+  cursor: text;
+}
+[data-reader="true"] .feature-toggle .ui-icon { width: 1em; height: 1em; color: var(--muted); }
+[data-reader="true"] .feature-label { font-weight: inherit; }
+[data-reader="true"] .feature-copy { display: block; }
+[data-reader="true"] .feature-copy p {
+  --reading-base: 1rem;
+  padding: .3em 0 0;
+  color: var(--text);
+}
+[data-reader="true"] .build-log,
+[data-reader="true"] .build-section {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding-block: 1.75rem;
+}
+[data-reader="true"] .build-stamp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem 1rem;
+}
+[data-reader="true"] .build-stamp h2 { margin: 0; }

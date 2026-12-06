@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Used through the launcher drawable in the generated APK manifest. -->
+    <color name="aeri_launcher_background" tools:ignore="UnusedResources">#3B2F69</color>
+</resources>

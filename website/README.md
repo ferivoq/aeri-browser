@@ -1,0 +1,37 @@
+# Aeri website
+
+The website for [Aeri Browser](https://github.com/ferivoq/aeri-browser) is built with Astro and served as static HTML. The homepage and release notes share a layout, navigation and appearance controls. The gallery, feature groups and FAQ live in `src/components/home/`. The site uses system fonts and loads its assets locally.
+
+## Local previews
+
+Use Node.js 22.23.4 or newer. Run `npm ci` once, then `npm run dev` for the development server. Run `npm run check` to validate the Astro templates and TypeScript. To preview the production files, run `npm run build` followed by `npm run preview`. Both `/index.html` and `/releases.html` are available in the static build.
+
+Run `npm test` for the release-data checks. Without release settings, local builds work offline and display a source-only preview.
+
+## Lighthouse
+
+Run `npm run audit:lighthouse` with Chrome or Chromium installed. Set `CHROME_PATH` if your browser is in a nonstandard location. The command builds the site, starts a temporary local server, tests both pages using Lighthouse’s mobile and desktop profiles, and saves the four HTML reports in `qa/lighthouse/`. It exits with an error if any Performance, Accessibility, Best Practices or SEO score falls below 100.
+
+## Update the download
+
+Set `AERI_RELEASE_REPOSITORY=owner/repository` before `npm run build`. Astro reads the latest published stable release from GitHub during the build. Its tag supplies the app version. A tag such as `v1.2.3` must include exactly one uploaded `Aeri-1.2.3-arm64.apk` with a GitHub SHA-256 digest and byte size. The homepage, release notes and generated `release.json` use that same asset. Screenshots, navigation and downloads run as static pages.
+
+Use `AERI_RELEASE_TAG=v1.2.3` for a specific release. A named pre-release is labelled on both pages. Drafts are excluded. Before the first stable release, a configured, accessible repository shows a link to its releases and no APK. A missing named release, authentication failure, network error or invalid APK metadata fails the build so the previous deployment can remain live.
+
+`GITHUB_TOKEN` is optional for public repositories. A workflow token with read access to repository contents can avoid unauthenticated rate limits. The token is used only for the build-time GitHub API request. Release bodies are rendered as escaped text with their original line breaks. The release page also links to GitHub’s formatted notes.
+
+## Screenshot provenance
+
+The December 2026 gallery uses screenshots from a physical Android phone running Aeri. The hero shows the same page at the same scroll position with each bottom bar style.
+
+Bookmarks shows the Art shelf space with its Japanese prints folder expanded. Read Later shows public museum, Wikipedia and NASA pages. The AI screenshot shows a summary of *The Great Wave off Kanagawa* generated on the phone using Android AICore.
+
+Screenshots live in `public/assets/screens/`, with 1272 × 2800 originals for the gallery viewer in `full/`. Astro builds smaller WebP variants for the hero and gallery. Add gallery captions and alt text in `src/data/screenshots.ts`.
+
+The SVG uses Aeri’s existing launcher mark and colours. Website content is based on the implemented product features, existing documentation and verified build metadata. Platform and optional AI limitations are stated in the compatibility notes.
+
+Native interface icons in `public/assets/aeri-icons.svg` are converted from the app’s Android vector drawables. Their notices are included in `public/THIRD_PARTY_NOTICES.txt`.
+
+## Hosting
+
+Deploy `dist/` to a static host. Set `AERI_BASE_PATH=/your-repository` when serving a GitHub Pages project site, or leave it unset for a domain root. Rebuild whenever the public release changes to refresh the APK link and release notes.

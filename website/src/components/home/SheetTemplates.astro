@@ -1,0 +1,36 @@
+---
+import { device } from '../../data/release';
+---
+<template id="install-template">
+  <div class="info-sheet-content">
+    <div class="sheet-product">
+      <img src="assets/aeri.svg" width="48" height="48" alt="" />
+      <div>
+        <strong>Aeri Browser</strong>
+        <span>Android {device.minAndroid}+ · {device.architecture}</span>
+      </div>
+    </div>
+    <ol class="install-steps">
+      <li><strong>Download the APK</strong><p>Use Download APK on the homepage.</p></li>
+      <li><strong>Open the file</strong><p>If Android asks, allow your browser or file manager to install apps.</p></li>
+      <li><strong>Choose your settings</strong><p>Choose English or Hungarian, pick a search engine and set your theme.</p></li>
+    </ol>
+    <a class="sheet-text-link" href="releases.html">Build details and checksum</a>
+  </div>
+</template>
+<template id="ai-template">
+  <div class="info-sheet-content">
+    <div class="info-note">
+      <h3>On-device AI</h3>
+      <p>Requires compatible hardware and Android AICore.</p>
+    </div>
+    <div class="info-note">
+      <h3>ChatGPT</h3>
+      <p>Requires an eligible account and an internet connection. Page text, search sources and your questions are sent to OpenAI. Aeri offers a review before sending by default.</p>
+    </div>
+    <div class="info-note">
+      <h3>Turn AI off</h3>
+      <p>Turn Summarize and Search for me off separately in Settings → AI features.</p>
+    </div>
+  </div>
+</template>

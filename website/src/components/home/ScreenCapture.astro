@@ -1,0 +1,18 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import { galleryWidths, heroWidths } from '../../data/screen-sizes';
+
+interface Props extends HTMLAttributes<'img'> {
+  slug: string;
+  sizes: string;
+  alt: string;
+  hero?: boolean;
+}
+const { slug, hero = false, ...image } = Astro.props;
+const base = `assets/screens/${slug}`;
+const widths = hero ? heroWidths : galleryWidths;
+const srcset = widths.map(width =>
+  `${base}${width === 720 ? '' : `-${width}`}.webp ${width}w`
+).join(', ');
+---
+<img src={`${base}.webp`} srcset={srcset} width="720" height="1585" {...image} />

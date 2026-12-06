@@ -1,0 +1,164 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index f0f529901a..e1c13211cf 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1488,6 +1488,7 @@ source_set("core") {
+     deps += [
+       "//chrome/android:jni_headers",
+       "//chrome/android/features/dev_ui:buildflags",
++      "//chrome/browser/aeri/android:adblock",
+       "//chrome/browser/android",
+       "//chrome/browser/android:profile_key_startup_accessor",
+       "//chrome/browser/autocomplete",
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 66fc9124dd5..9d6380f2e61 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -379,6 +379,10 @@
+ #include "content/public/browser/isolated_web_apps_policy.h"
+ #include "content/public/browser/legacy_tech_cookie_issue_details.h"
+ #include "content/public/browser/navigation_handle.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "content/public/browser/navigation_throttle.h"
++#include "content/public/browser/navigation_throttle_registry.h"
++#endif
+ #include "content/public/browser/network_service_instance.h"
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_descriptor_util.h"
+@@ -659,6 +663,7 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/device_info.h"
++#include "chrome/browser/aeri/android/aeri_request_blocker.h"
+ #include "components/crash/content/browser/crash_handler_host_linux.h"
+ #include "components/permissions/android/android_permission_util.h"
+ #include "components/permissions/android/permissions_reprompt_controller_android.h"
+@@ -946,6 +951,64 @@ bool IsIsolatedWebAppUrl(const GURL& url) {
+ }
+ #endif
+ 
++#if BUILDFLAG(IS_ANDROID)
++bool UsesAeriBrowserUi() {
++  return base::android::apk_info::package_name() == "org.aeribrowser.dev" &&
++         !base::CommandLine::ForCurrentProcess()->HasSwitch(
++             "disable-aeri-toolbar");
++}
++
++bool IsAeriRestrictedBrowserPage(const GURL& url) {
++  if (url.SchemeIs(content::kChromeUIScheme)) {
++    return url.host() != chrome::kChromeUINewTabHost;
++  }
++  if (url.SchemeIs(chrome::kChromeNativeScheme)) {
++    return url.host() != chrome::kChromeUINewTabHost &&
++           url.host() != "aeri-ai" && url.host() != "pdf";
++  }
++  return url.SchemeIs(content::kChromeUIUntrustedScheme) ||
++         url.SchemeIs(content::kChromeDevToolsScheme) ||
++         url.SchemeIs(chrome::kChromeSearchScheme);
++}
++
++bool RewriteAeriBrowserPage(GURL* url, content::BrowserContext*) {
++  if (!UsesAeriBrowserUi() || !IsAeriRestrictedBrowserPage(*url)) {
++    return false;
++  }
++  // Keep the virtual address for the native Aeri page. Do not instantiate a
++  // renderer for the old Chromium WebUI.
++  *url = GURL(url::kAboutBlankURL);
++  return true;
++}
++
++class AeriBrowserPageThrottle : public content::NavigationThrottle {
++ public:
++  static void MaybeAdd(content::NavigationThrottleRegistry& registry) {
++    if (UsesAeriBrowserUi() && registry.GetNavigationHandle().IsInMainFrame()) {
++      registry.AddThrottle(std::make_unique<AeriBrowserPageThrottle>(registry));
++    }
++  }
++
++  explicit AeriBrowserPageThrottle(content::NavigationThrottleRegistry& registry)
++      : NavigationThrottle(registry) {}
++
++  ThrottleCheckResult WillStartRequest() override { return CheckURL(); }
++  ThrottleCheckResult WillRedirectRequest() override { return CheckURL(); }
++  ThrottleCheckResult WillCommitWithoutUrlLoader() override {
++    return CheckURL();
++  }
++
++  const char* GetNameForLogging() override { return "AeriBrowserPageThrottle"; }
++
++ private:
++  ThrottleCheckResult CheckURL() {
++    return IsAeriRestrictedBrowserPage(navigation_handle()->GetURL())
++               ? CANCEL_AND_IGNORE
++               : PROCEED;
++  }
++};
++#endif  // BUILDFLAG(IS_ANDROID)
++
+ // Handles the rewriting of the new tab page URL based on group policy.
+ bool HandleNewTabPageLocationOverride(
+     GURL* url,
+@@ -5238,6 +5301,10 @@ ChromeContentBrowserClient::GetForcedColorsForWebContents(
+ 
+ void ChromeContentBrowserClient::BrowserURLHandlerCreated(
+     BrowserURLHandler* handler) {
++#if BUILDFLAG(IS_ANDROID)
++  handler->AddHandlerPair(&RewriteAeriBrowserPage,
++                          BrowserURLHandler::null_handler());
++#endif
+   // The group policy NTP URL handler must be registered before the other NTP
+   // URL handlers below. Also register it before the "parts" handlers, so the
+   // NTP policy takes precedence over extensions that override the NTP.
+@@ -5794,11 +5861,17 @@ void ChromeContentBrowserClient::RemovePresentationObserver(
+ 
+ void ChromeContentBrowserClient::CreateThrottlesForNavigation(
+     content::NavigationThrottleRegistry& registry) {
++#if BUILDFLAG(IS_ANDROID)
++  AeriBrowserPageThrottle::MaybeAdd(registry);
++#endif
+   CreateAndAddChromeThrottlesForNavigation(registry);
+ }
+ 
+ void ChromeContentBrowserClient::CreateThrottlesForCommitWithoutUrlLoader(
+     content::NavigationThrottleRegistry& registry) {
++#if BUILDFLAG(IS_ANDROID)
++  AeriBrowserPageThrottle::MaybeAdd(registry);
++#endif
+   CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(registry);
+ }
+ 
+@@ -7034,6 +7107,22 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+         frame, factory_builder);
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  const bool subframe_navigation =
++      type == URLLoaderFactoryType::kNavigation && frame &&
++      frame->GetParentOrOuterDocument();
++  if (type == URLLoaderFactoryType::kDocumentSubResource ||
++      type == URLLoaderFactoryType::kWorkerMainResource ||
++      type == URLLoaderFactoryType::kWorkerSubResource ||
++      subframe_navigation) {
++    const auto& top_frame = isolation_info.top_frame_origin();
++    aeri::AddRequestBlocker(
++        factory_builder, request_initiator,
++        top_frame.value_or(request_initiator), browser_context->IsOffTheRecord(),
++        subframe_navigation, frame, ukm_source_id.ToInt64());
++  }
++#endif
++
+ #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
+   // Install the proxying factory scanning network requests for the
+   // "OnNetworkRequestEnterpriseConnector" policy. This is done after proxies
+@@ -8151,6 +8240,11 @@ bool ChromeContentBrowserClient::ShouldBlockRendererDebugURL(
+     const GURL& url,
+     content::BrowserContext* context,
+     content::RenderFrameHost* render_frame_host) {
++#if BUILDFLAG(IS_ANDROID)
++  if (url.SchemeIs(content::kChromeUIScheme) && UsesAeriBrowserUi()) {
++    return true;
++  }
++#endif
+ #if BUILDFLAG(ENABLE_DEVTOOLS_FRONTEND)
+   // If devtools access is blocked for the page, debug URLs should also be
+   // blocked for the page.

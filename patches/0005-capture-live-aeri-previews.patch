@@ -1,0 +1,88 @@
+diff --git a/chrome/browser/android/compositor/tab_content_manager.cc b/chrome/browser/android/compositor/tab_content_manager.cc
+index 5d6a2379dc1..8408544ff03 100644
+--- a/chrome/browser/android/compositor/tab_content_manager.cc
++++ b/chrome/browser/android/compositor/tab_content_manager.cc
+@@ -343,6 +343,36 @@ void TabContentManager::CaptureThumbnail(TabAndroid* tab_android,
+       web_contents, thumbnail_scale, std::move(readback_done_callback));
+ }
+ 
++void TabContentManager::CaptureAeriPreview(TabAndroid* tab_android,
++                                           JavaBitmapCallback callback) {
++  auto* contents = tab_android->GetContents();
++  auto* view = contents && !contents->IsBeingDestroyed() ? GetRwhv(contents)
++                                                       : nullptr;
++  if (!view || !view->IsSurfaceAvailableForCopy()) {
++    std::move(callback).Run(ScopedJavaLocalRef<jobject>());
++    return;
++  }
++  const gfx::Size size = view->GetNativeView()->GetSizeDevicePx();
++  if (size.IsEmpty()) {
++    std::move(callback).Run(ScopedJavaLocalRef<jobject>());
++    return;
++  }
++  const float scale =
++      std::min({1.f, 1200.f / size.width(), 2400.f / size.height()});
++  view->CopyFromSurface(
++      gfx::Rect(size), gfx::ScaleToCeiledSize(size, scale), kTabReadbackTimeout,
++      base::BindOnce(
++          [](JavaBitmapCallback callback,
++             const content::CopyFromSurfaceResult& result) {
++            ScopedJavaLocalRef<jobject> bitmap;
++            if (result.has_value() && !result->bitmap.drawsNothing()) {
++              bitmap = gfx::ConvertToJavaBitmap(result->bitmap);
++            }
++            std::move(callback).Run(bitmap);
++          },
++          std::move(callback)));
++}
++
+ void TabContentManager::CacheTabWithBitmap(TabAndroid* tab_android,
+                                            const JavaRef<jobject>& bitmap,
+                                            float thumbnail_scale) {
+diff --git a/chrome/browser/android/compositor/tab_content_manager.h b/chrome/browser/android/compositor/tab_content_manager.h
+index 722c1b12fd0..0cb95123d03 100644
+--- a/chrome/browser/android/compositor/tab_content_manager.h
++++ b/chrome/browser/android/compositor/tab_content_manager.h
+@@ -79,6 +79,8 @@ class TabContentManager : public thumbnail::ThumbnailCacheObserver {
+                         float thumbnail_scale,
+                         bool return_bitmap,
+                         JavaBitmapCallback callback);
++  void CaptureAeriPreview(TabAndroid* tab_android,
++                          JavaBitmapCallback callback);
+   void CacheTabWithBitmap(TabAndroid* tab_android,
+                           const base::android::JavaRef<jobject>& bitmap,
+                           float thumbnail_scale);
+diff --git a/chrome/browser/tab_ui/android/java/src/org/chromium/chrome/browser/tab_ui/TabContentManager.java b/chrome/browser/tab_ui/android/java/src/org/chromium/chrome/browser/tab_ui/TabContentManager.java
+index ac1f2169359..38b9a9b68f9 100644
+--- a/chrome/browser/tab_ui/android/java/src/org/chromium/chrome/browser/tab_ui/TabContentManager.java
++++ b/chrome/browser/tab_ui/android/java/src/org/chromium/chrome/browser/tab_ui/TabContentManager.java
+@@ -371,6 +371,16 @@ public class TabContentManager {
+         getTabThumbnailFromDisk(tabId, thumbnailSize, callback);
+     }
+ 
++    /** Returns an in-memory frame for an Aeri tab transition. */
++    public void captureAeriPreview(Tab tab, Callback<@Nullable Bitmap> callback) {
++        JniUniquePtr<NativeTabContentManager> nativePtr = mNativeTabContentManager;
++        if (nativePtr == null || tab.isOffTheRecord() || tab.isDestroyed()) {
++            callback.onResult(null);
++            return;
++        }
++        TabContentManagerJni.get().captureAeriPreview(nativePtr, tab, callback);
++    }
++
+     /**
+      * @param tab The {@link Tab} the thumbnail is for.
+      * @return The file storing the thumbnail in ETC1 format of a certain {@link Tab}.
+@@ -779,6 +789,12 @@ public class TabContentManager {
+                 @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                         Callback<@Nullable Bitmap> callback);
+ 
++        void captureAeriPreview(
++                JniPtr<NativeTabContentManager> self,
++                @JniType("TabAndroid*") Tab tab,
++                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
++                        Callback<@Nullable Bitmap> callback);
++
+         void cacheTabWithBitmap(
+                 JniPtr<NativeTabContentManager> self,
+                 @JniType("TabAndroid*") Tab tab,

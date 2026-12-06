@@ -1,0 +1,53 @@
+diff --git a/base/android/java/src/org/chromium/base/ApkInfo.java b/base/android/java/src/org/chromium/base/ApkInfo.java
+index 829505d..65414ed 100644
+--- a/base/android/java/src/org/chromium/base/ApkInfo.java
++++ b/base/android/java/src/org/chromium/base/ApkInfo.java
+@@ -252,11 +252,19 @@ public final class ApkInfo {
+             mBrowserApplicationInfo = sBrowserPackageInfo.applicationInfo;
+             sBrowserPackageInfo = null;
+         } else {
+-            PackageInfo pi = assumeNonNull(PackageUtils.getPackageInfo(appInstalledPackageName, 0));
++            boolean isAeriRelease = "org.aeribrowser".equals(appContextPackageName);
++            PackageInfo pi = assumeNonNull(PackageUtils.getPackageInfo(
++                    appInstalledPackageName, isAeriRelease ? PackageManager.GET_META_DATA : 0));
+             mIApkInfo.packageName = appContextPackageName;
+             mIApkInfo.packageVersionCode = String.valueOf(PackageUtils.packageVersionCode(pi));
+             mIApkInfo.hostVersionCode = mIApkInfo.packageVersionCode;
+             mIApkInfo.packageVersionName = nullToEmpty(pi.versionName);
++            if (isAeriRelease && pi.applicationInfo != null && pi.applicationInfo.metaData != null) {
++                // Both the native and Java engine version APIs read this value. Android's
++                // package version is independently visible through PackageManager.
++                mIApkInfo.packageVersionName = pi.applicationInfo.metaData.getString(
++                        "org.aeribrowser.CHROMIUM_VERSION", mIApkInfo.packageVersionName);
++            }
+             mBrowserApplicationInfo = appInfo;
+         }
+         assert mBrowserApplicationInfo != null;
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 54ccd0e..9169057 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -205,6 +205,7 @@ template("chrome_common_apk_or_module_tmpl") {
+     output = _android_manifest
+     variables = default_chrome_public_jinja_variables + [
+                   "manifest_package=$_manifest_package",
++                  "chromium_version=$chrome_version_name",
+                   "target_sdk_version=$_target_sdk_version",
+                 ]
+     input = "//chrome/android/java/AndroidManifest.xml"
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index f062387..b2cd31f 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -1293,6 +1293,11 @@ by a child template that "extends" this file.
+ 
+ 
+ 
++        {% if manifest_package == 'org.aeribrowser' %}
++        <meta-data android:name="org.aeribrowser.CHROMIUM_VERSION"
++                   android:value="{{ chromium_version }}" />
++        {% endif %}
++
+         <meta-data android:name="org.chromium.content.browser.SMART_CLIP_PROVIDER"
+             android:value="org.chromium.content_public.browser.SmartClipProvider"/>
+ 

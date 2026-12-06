@@ -1,0 +1,405 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/BottomSheetManager.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/BottomSheetManager.java
+index 94729e80b7..5926e4bc40 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/BottomSheetManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/BottomSheetManager.java
+@@ -33,6 +33,7 @@ import org.chromium.components.browser_ui.bottomsheet.ExpandedSheetHelper;
+ import org.chromium.components.browser_ui.bottomsheet.ManagedBottomSheetController;
+ import org.chromium.content_public.browser.SelectionPopupController;
+ import org.chromium.content_public.browser.WebContents;
++import org.chromium.ui.util.TokenHolder;
+ import org.chromium.url.GURL;
+ 
+ import java.util.function.Supplier;
+@@ -93,7 +94,7 @@ class BottomSheetManager implements BottomSheetObserver, DestroyObserver {
+     private boolean mContentHasCustomScrimLifecycle;
+ 
+     /** The token used to enable browser controls persistence. */
+-    private int mPersistentControlsToken;
++    private int mPersistentControlsToken = TokenHolder.INVALID_TOKEN;
+ 
+     private final boolean mIsBottomSheetAsBrowserControlsEnabled;
+ 
+@@ -250,7 +251,9 @@ class BottomSheetManager implements BottomSheetObserver, DestroyObserver {
+ 
+     @Override
+     public void onSheetOpened(int reason) {
+-        if (mBrowserControlsVisibilityManager.getBrowserVisibilityDelegate() != null) {
++        BottomSheetContent content = mSheetController.getCurrentSheetContent();
++        if ((content == null || content.shouldKeepBrowserControlsVisible())
++                && mBrowserControlsVisibilityManager.getBrowserVisibilityDelegate() != null) {
+             // Browser controls should stay visible until the sheet is closed.
+             mPersistentControlsToken =
+                     mBrowserControlsVisibilityManager
+@@ -274,7 +277,6 @@ class BottomSheetManager implements BottomSheetObserver, DestroyObserver {
+             }
+         }
+ 
+-        BottomSheetContent content = mSheetController.getCurrentSheetContent();
+         // Content with a custom scrim lifecycle should not obscure the tab. The feature
+         // is responsible for adding itself to the list of obscuring views when applicable.
+         if (BottomSheetUtils.isSheetNonModal(content)) {
+@@ -287,13 +289,15 @@ class BottomSheetManager implements BottomSheetObserver, DestroyObserver {
+ 
+     @Override
+     public void onSheetClosed(int reason) {
+-        if (mBrowserControlsVisibilityManager.getBrowserVisibilityDelegate() != null) {
++        if (mPersistentControlsToken != TokenHolder.INVALID_TOKEN
++                && mBrowserControlsVisibilityManager.getBrowserVisibilityDelegate() != null) {
+             // Update the browser controls since they are permanently shown while the sheet is
+             // open.
+             mBrowserControlsVisibilityManager
+                     .getBrowserVisibilityDelegate()
+                     .releasePersistentShowingToken(mPersistentControlsToken);
+         }
++        mPersistentControlsToken = TokenHolder.INVALID_TOKEN;
+ 
+         // If the content has a custom scrim, it wasn't obscuring tabs.
+         if (mContentHasCustomScrimLifecycle) {
+@@ -429,6 +433,10 @@ class BottomSheetManager implements BottomSheetObserver, DestroyObserver {
+         }
+ 
+         private @LayerVisibility int calculateLayerVisibility() {
++            BottomSheetContent content = mSheetController.getCurrentSheetContent();
++            if (content != null && !content.shouldKeepBrowserControlsVisible()) {
++                return LayerVisibility.HIDDEN;
++            }
+             if (mSheetController.getSheetState() == BottomSheetController.SheetState.HIDDEN) {
+                 return LayerVisibility.HIDDEN;
+             }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/ChromeActivitySnackbarHelper.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/ChromeActivitySnackbarHelper.java
+index 3ba7385767..f344fd9b7e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/ChromeActivitySnackbarHelper.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/ChromeActivitySnackbarHelper.java
+@@ -71,6 +71,7 @@ public class ChromeActivitySnackbarHelper implements ChangeObserver {
+ 
+                     boolean allowInSheetSnackbars =
+                             content != null && content.allowInSheetContentSnackbars();
++                    boolean followsSheet = content != null && content.shouldRepositionSnackbars();
+                     assert content == null
+                                     || content.allowInSheetContentSnackbars()
+                                     || BottomSheetUtils.isSheetNonModal(content)
+@@ -79,11 +80,11 @@ public class ChromeActivitySnackbarHelper implements ChangeObserver {
+ 
+                     boolean shouldOverride =
+                             (newState == SheetState.HALF || newState == SheetState.FULL)
+-                                    && allowInSheetSnackbars;
++                                    && allowInSheetSnackbars && followsSheet;
+                     boolean shouldPop =
+                             newState == SheetState.HIDDEN
+                                     || newState == SheetState.PEEK
+-                                    || !allowInSheetSnackbars;
++                                    || !allowInSheetSnackbars || !followsSheet;
+ 
+                     if (shouldOverride && !mHasSnackbarOverride) {
+                         if (mBottomSheetSnackbarContainer == null) {
+@@ -109,6 +110,7 @@ public class ChromeActivitySnackbarHelper implements ChangeObserver {
+                         mSnackbarManager.popParentViewOverride(ParentOverrideSlot.BOTTOM_SHEET);
+                         mHasSnackbarOverride = false;
+                     }
++                    updateMargin();
+                 }
+             };
+ 
+@@ -189,7 +191,11 @@ public class ChromeActivitySnackbarHelper implements ChangeObserver {
+                         ? mCurrentEdgeToEdgeController.getBottomInsetPx()
+                         : 0;
+ 
+-        int sheetOffset = mBottomSheetController.getCurrentOffset();
++        var content = mBottomSheetController.getCurrentSheetContent();
++        int sheetOffset =
++                content != null && !content.shouldRepositionSnackbars()
++                        ? 0
++                        : mBottomSheetController.getCurrentOffset();
+         BottomControlsLayer layer = mBottomControlsLayerSupplier.get();
+         int contributedHeight = layer != null ? layer.getHeight() : 0;
+ 
+diff --git a/components/browser_ui/bottomsheet/android/internal/BUILD.gn b/components/browser_ui/bottomsheet/android/internal/BUILD.gn
+index cfa9de4005..bcd13881ef 100644
+--- a/components/browser_ui/bottomsheet/android/internal/BUILD.gn
++++ b/components/browser_ui/bottomsheet/android/internal/BUILD.gn
+@@ -34,6 +34,7 @@ android_library("java") {
+     "//components/browser_ui/styles/android:java_resources",
+     "//components/browser_ui/widget/android:java",
+     "//components/browser_ui/widget/android:java_resources",
++    "//third_party/androidx:androidx_activity_activity_java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_core_core_java",
+     "//ui/accessibility:ax_base_java",
+diff --git a/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetControllerImpl.java b/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetControllerImpl.java
+index 7bf46a5406..bb864e27ce 100644
+--- a/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetControllerImpl.java
++++ b/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetControllerImpl.java
+@@ -6,12 +6,17 @@ package org.chromium.components.browser_ui.bottomsheet;
+ 
+ import static org.chromium.build.NullUtil.assumeNonNull;
+ 
++import android.animation.Animator;
++import android.animation.AnimatorListenerAdapter;
++import android.animation.ValueAnimator;
+ import android.graphics.Color;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.Window;
++import android.view.animation.PathInterpolator;
+ 
++import androidx.activity.BackEventCompat;
+ import androidx.annotation.ColorInt;
+ import androidx.annotation.Px;
+ import androidx.annotation.VisibleForTesting;
+@@ -121,6 +126,11 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+     private boolean mHasPendingContentSwap;
+ 
+     private boolean mScrimVisible;
++    private @MonotonicNonNull PropertyModel mScrimProperties;
++    private @Nullable BottomSheetContent mBackDismissContent;
++    private @Nullable ValueAnimator mBackDismissAnimator;
++    private float mBackDismissProgress;
++    private boolean mTrackingBackDismiss;
+     private int mAppHeaderHeight;
+     private int mBottomControlsOffset;
+     private boolean mIsAnchoredToBottomControls;
+@@ -182,10 +192,50 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+                             return BackPressResult.SUCCESS;
+                         }
+                         int sheetState = mBottomSheet.getMinSwipableSheetState();
++                        if (mTrackingBackDismiss
++                                && mBackDismissContent == mBottomSheet.getCurrentSheetContent()
++                                && sheetState == SheetState.HIDDEN) {
++                            settleBackDismiss(/* dismiss= */ true);
++                            return BackPressResult.SUCCESS;
++                        }
+                         mBottomSheet.setSheetState(sheetState, true, StateChangeReason.BACK_PRESS);
+                         return BackPressResult.SUCCESS;
+                     }
+ 
++                    @Override
++                    public void handleOnBackStarted(BackEventCompat backEvent) {
++                        BottomSheetContent content = getCurrentSheetContent();
++                        if (content == null
++                                || !content.supportsPredictiveBackDismissal()
++                                || content.getBackPressStateChangedSupplier().get()
++                                || mBottomSheet == null
++                                || !mBottomSheet.isSheetOpen()
++                                || mBottomSheet.isHiding()
++                                || mBottomSheet.getMinSwipableSheetState() != SheetState.HIDDEN
++                                || !ValueAnimator.areAnimatorsEnabled()) {
++                            return;
++                        }
++                        cancelBackDismissAnimator();
++                        mBackDismissContent = content;
++                        mTrackingBackDismiss = true;
++                        ScrimManager scrim = mScrimManagerSupplier.get();
++                        if (mScrimVisible && scrim != null && mScrimProperties != null) {
++                            scrim.forceAnimationToFinish(mScrimProperties);
++                        }
++                    }
++
++                    @Override
++                    public void handleOnBackProgressed(BackEventCompat backEvent) {
++                        if (mTrackingBackDismiss) {
++                            updateBackDismiss(backEvent.getProgress(), 0f, 1f);
++                        }
++                    }
++
++                    @Override
++                    public void handleOnBackCancelled() {
++                        if (mTrackingBackDismiss) settleBackDismiss(/* dismiss= */ false);
++                    }
++
+                     @Override
+                     public NonNullObservableSupplier<Boolean> getHandleBackPressChangedSupplier() {
+                         return mBackPressStateChangedSupplier;
+@@ -193,6 +243,85 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+                 };
+     }
+ 
++    private void settleBackDismiss(boolean dismiss) {
++        mTrackingBackDismiss = false;
++        BottomSheetCoordinator sheet = assumeNonNull(mBottomSheet);
++        View container = assumeNonNull(mBottomSheetContainer);
++        float start = mBackDismissProgress;
++        float target = dismiss ? 1f : 0f;
++        float travel =
++                dismiss
++                        ? sheet.getCurrentOffsetPx() + backDismissDistance(container, 24)
++                        : 0f;
++        ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
++        animator.setDuration(dismiss ? 220 : 170);
++        animator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
++        animator.addUpdateListener(
++                animation -> {
++                    float fraction = (float) animation.getAnimatedValue();
++                    updateBackDismiss(
++                            start + (target - start) * fraction,
++                            travel * fraction,
++                            dismiss ? 1f - fraction : 1f);
++                });
++        animator.addListener(
++                new AnimatorListenerAdapter() {
++                    @Override
++                    public void onAnimationEnd(Animator animation) {
++                        mBackDismissAnimator = null;
++                        if (dismiss) {
++                            sheet.setSheetState(
++                                    SheetState.HIDDEN, false, StateChangeReason.BACK_PRESS);
++                        }
++                        clearBackDismiss(/* restoreScrim= */ !dismiss);
++                    }
++                });
++        mBackDismissAnimator = animator;
++        animator.start();
++    }
++
++    private void updateBackDismiss(float progress, float extraTravel, float scrimFade) {
++        View container = assumeNonNull(mBottomSheetContainer);
++        mBackDismissProgress = progress;
++        float scale = 1f - 0.06f * progress;
++        container.setPivotX(container.getWidth() / 2f);
++        container.setPivotY(container.getHeight());
++        container.setScaleX(scale);
++        container.setScaleY(scale);
++        container.setTranslationY(backDismissDistance(container, 34) * progress + extraTravel);
++        ScrimManager scrim = mScrimManagerSupplier.get();
++        if (mScrimVisible && scrim != null && mScrimProperties != null) {
++            scrim.setAlpha((1f - 0.25f * progress) * scrimFade, mScrimProperties);
++        }
++    }
++
++    private static float backDismissDistance(View container, int dp) {
++        return dp * container.getResources().getDisplayMetrics().density;
++    }
++
++    private void cancelBackDismissAnimator() {
++        if (mBackDismissAnimator == null) return;
++        mBackDismissAnimator.removeAllListeners();
++        mBackDismissAnimator.cancel();
++        mBackDismissAnimator = null;
++    }
++
++    private void clearBackDismiss(boolean restoreScrim) {
++        if (mBackDismissContent == null) return;
++        cancelBackDismissAnimator();
++        mBackDismissContent = null;
++        mTrackingBackDismiss = false;
++        mBackDismissProgress = 0f;
++        View container = assumeNonNull(mBottomSheetContainer);
++        container.setScaleX(1f);
++        container.setScaleY(1f);
++        container.setTranslationY(0f);
++        ScrimManager scrim = mScrimManagerSupplier.get();
++        if (restoreScrim && mScrimVisible && scrim != null && mScrimProperties != null) {
++            scrim.setAlpha(1f, mScrimProperties);
++        }
++    }
++
+     // AppHeaderObserver implementation
+     @Override
+     public void onAppHeaderStateChanged(AppHeaderState newState) {
+@@ -257,6 +386,7 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+         mContentQueue = new PriorityQueue<>(INITIAL_QUEUE_CAPACITY, this::comparePrecedence);
+ 
+         PropertyModel scrimProperties = createScrimParams();
++        mScrimProperties = scrimProperties;
+ 
+         mBottomSheet.addObserver(
+                 new BottomSheetObserver() {
+@@ -301,6 +431,7 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+ 
+                     @Override
+                     public void onSheetClosed(@StateChangeReason int reason) {
++                        clearBackDismiss(/* restoreScrim= */ false);
+                         // Hide the scrim if the current content doesn't have a custom scrim
+                         // lifecycle.
+                         if (mScrimShown) {
+@@ -385,6 +516,9 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+ 
+                     @Override
+                     public void onSheetContentChanged(@Nullable BottomSheetContent newContent) {
++                        if (newContent != mBackDismissContent) {
++                            clearBackDismiss(/* restoreScrim= */ true);
++                        }
+                         updateBackPressStateChangedSupplier();
+ 
+                         if (newContent != null) return;
+@@ -483,6 +617,7 @@ class BottomSheetControllerImpl implements ManagedBottomSheetController {
+     // Destroyable implementation.
+     @Override
+     public void destroy() {
++        clearBackDismiss(/* restoreScrim= */ false);
+         if (mHasPendingContentSwap) {
+             // Torn down while observers are notified of HIDDEN. Still destroy the hidden content.
+             mHasPendingContentSwap = false;
+diff --git a/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java b/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java
+index 6d6e819a0a..e28ff7587c 100644
+--- a/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java
++++ b/components/browser_ui/bottomsheet/android/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetContent.java
+@@ -4,6 +4,7 @@
+ 
+ package org.chromium.components.browser_ui.bottomsheet;
+ 
++import android.animation.TimeInterpolator;
+ import android.content.Context;
+ import android.graphics.Color;
+ import android.view.MotionEvent;
+@@ -233,6 +234,29 @@ public interface BottomSheetContent {
+         return false;
+     }
+ 
++    /** Whether opening the sheet should keep the browser controls visible. */
++    default boolean shouldKeepBrowserControlsVisible() {
++        return true;
++    }
++
++    /** Whether this sheet should move a snackbar away from its normal anchor. */
++    default boolean shouldRepositionSnackbars() {
++        return true;
++    }
++
++    /** Whether a system back gesture should interactively animate the sheet to hidden. */
++    default boolean supportsPredictiveBackDismissal() {
++        return false;
++    }
++
++    /** Timing and easing for opening this content through the controller. */
++    record OpeningAnimation(long durationMs, TimeInterpolator interpolator) {}
++
++    /** Returns custom motion for a programmatic expansion, or null to use the default. */
++    default @Nullable OpeningAnimation getOpeningAnimation() {
++        return null;
++    }
++
+     /**
+      * Returns whether this sheet content has a solid background color. Return false when the sheet
+      * is showing complex content like tab content / a page preview.
+diff --git a/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java b/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java
+index a081c2986a..b2e3686ff2 100644
+--- a/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java
++++ b/components/browser_ui/bottomsheet/android/internal/java/src/org/chromium/components/browser_ui/bottomsheet/BottomSheetCoordinator.java
+@@ -672,11 +672,21 @@ class BottomSheetCoordinator
+     private void createSettleAnimation(
+             @SheetState final int targetState, @StateChangeReason final int reason) {
+         mMediator.setTargetSheetState(targetState);
+-        mSettleAnimator =
+-                ValueAnimator.ofFloat(getCurrentOffsetPx(), getSheetHeightForState(targetState));
+-        long duration = mMediator.getSettleDuration(targetState);
+-        mSettleAnimator.setDuration(duration);
+-        mSettleAnimator.setInterpolator(Interpolators.EMPHASIZED);
++        float startOffset = getCurrentOffsetPx();
++        float endOffset = getSheetHeightForState(targetState);
++        mSettleAnimator = ValueAnimator.ofFloat(startOffset, endOffset);
++        BottomSheetContent content = getCurrentSheetContent();
++        BottomSheetContent.OpeningAnimation opening =
++                content != null
++                                && reason == StateChangeReason.NONE
++                                && (targetState == SheetState.HALF || targetState == SheetState.FULL)
++                                && endOffset > startOffset
++                        ? content.getOpeningAnimation()
++                        : null;
++        mSettleAnimator.setDuration(
++                opening == null ? mMediator.getSettleDuration(targetState) : opening.durationMs());
++        mSettleAnimator.setInterpolator(
++                opening == null ? Interpolators.EMPHASIZED : opening.interpolator());
+ 
+         // When the animation is canceled or ends, reset the handle to null.
+         mSettleAnimator.addListener(

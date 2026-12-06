@@ -1,0 +1,318 @@
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+index 76fb572..59a8e4d 100644
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -1265,6 +1265,7 @@ component("base") {
+       "android/apk_assets.cc",
+       "android/apk_assets.h",
+       "android/apk_info.cc",
++      "android/aeri_package.h",
+       "android/apk_info.h",
+       "android/application_status_listener.cc",
+       "android/application_status_listener.h",
+diff --git a/base/android/aeri_package.h b/base/android/aeri_package.h
+new file mode 100644
+index 0000000..af5610c
+--- /dev/null
++++ b/base/android/aeri_package.h
+@@ -0,0 +1,18 @@
++// Copyright 2026 The Aeri Browser Authors
++// SPDX-License-Identifier: BSD-3-Clause
++
++#ifndef BASE_ANDROID_AERI_PACKAGE_H_
++#define BASE_ANDROID_AERI_PACKAGE_H_
++
++#include "base/android/apk_info.h"
++
++namespace base::android {
++
++inline bool IsAeriBrowser() {
++  const auto& name = apk_info::package_name();
++  return name == "org.aeribrowser" || name == "org.aeribrowser.dev";
++}
++
++}  // namespace base::android
++
++#endif  // BASE_ANDROID_AERI_PACKAGE_H_
+diff --git a/base/android/java/src/org/chromium/base/ContextUtils.java b/base/android/java/src/org/chromium/base/ContextUtils.java
+index 5a4b396..a33350d 100644
+--- a/base/android/java/src/org/chromium/base/ContextUtils.java
++++ b/base/android/java/src/org/chromium/base/ContextUtils.java
+@@ -27,6 +27,12 @@ import org.chromium.build.annotations.Nullable;
+ @JNINamespace("base::android")
+ @NullMarked
+ public class ContextUtils {
++    /** Whether this context belongs to a supported Aeri browser distribution. */
++    public static boolean isAeriBrowser(Context context) {
++        String name = context.getPackageName();
++        return name.equals("org.aeribrowser") || name.equals("org.aeribrowser.dev");
++    }
++
+     private static final String TAG = "ContextUtils";
+     private static @Nullable Context sApplicationContext;
+ 
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 7a88970..e029da3 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2121,6 +2121,11 @@ if (_is_default_toolchain) {
+   chrome_public_apk_or_module_tmpl("chrome_public_apk") {
+     target_type = "android_apk"
+     apk_name = "ChromePublic"
++    if (chrome_public_manifest_package == "org.aeribrowser") {
++      assert(aeri_release_version_name != "" && aeri_release_version_code != "")
++      version_name = aeri_release_version_name
++      version_code = aeri_release_version_code
++    }
+     if (defined(android_app_secondary_abi)) {
+       # Ensure 64-bit chrome does not depend on 32-bit things.
+       assert_no_deps =
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 1f3bd38..54ccd0e 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -21,6 +21,11 @@ import("//third_party/blink/renderer/config.gni")
+ import("channel.gni")
+ 
+ declare_args() {
++  # Android package metadata for the independent Aeri distribution.
++  aeri_release_version_name = ""
++  aeri_release_version_code = ""
++
++
+   # Android package name to use when compiling the public chrome targets
+   # (chrome_public_apk, chrome_public_bundle, etc.). This defaults to the
+   # Chromium browser package name.
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
+index d920154..a22036d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
+@@ -7,6 +7,7 @@ import android.content.Context;
+ import android.net.ConnectivityManager;
+ import android.os.PersistableBundle;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.privacy.settings.PrivacyPreferencesManagerImpl;
+ import org.chromium.components.minidump_uploader.MinidumpUploaderDelegate;
+@@ -78,7 +79,7 @@ public class ChromeMinidumpUploaderDelegate implements MinidumpUploaderDelegate
+ 
+             @Override
+             public boolean isUploadEnabledForTests() {
+-                return !mContext.getPackageName().equals("org.aeribrowser.dev")
++                return !ContextUtils.isAeriBrowser(mContext)
+                         && mPermissions.getBoolean(IS_UPLOAD_ENABLED_FOR_TESTS, false);
+             }
+         };
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
+index c8c34a5..1a9adbc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
+@@ -87,7 +87,7 @@ public class MinidumpUploadServiceImpl extends SplitCompatIntentService.Impl {
+ 
+     /** Schedules uploading of all pending minidumps, using the JobScheduler API. */
+     public static void scheduleUploadJob() {
+-        if (ContextUtils.getApplicationContext().getPackageName().equals("org.aeribrowser.dev")) {
++        if (ContextUtils.isAeriBrowser(ContextUtils.getApplicationContext())) {
+             return;
+         }
+         CrashReportingPermissionManager permissionManager =
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
+index 8b18e40..0cad544 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
+@@ -148,7 +148,7 @@ public class PrivacyPreferencesManagerImpl implements PrivacyPreferencesManager
+     }
+ 
+     private boolean isAeri() {
+-        return mContext.getPackageName().equals("org.aeribrowser.dev");
++        return ContextUtils.isAeriBrowser(mContext);
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+index d3faa66..6495a5b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+@@ -17,6 +17,7 @@ import androidx.annotation.VisibleForTesting;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceGroup;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.OneshotSupplier;
+@@ -133,7 +134,7 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+         mUsageAndCrashReporting.setOnPreferenceChangeListener(this);
+         mUsageAndCrashReporting.setManagedPreferenceDelegate(mManagedPreferenceDelegate);
+         // TODO(b/483043192): Add UI for new Metrics Consent settings.
+-        boolean isAeri = requireContext().getPackageName().equals("org.aeribrowser.dev");
++        boolean isAeri = ContextUtils.isAeriBrowser(requireContext());
+         if (mPrivacyPrefManager.shouldUseMetricsChoiceRestructure() || isAeri) {
+             mUsageAndCrashReporting.setVisible(false);
+         }
+diff --git a/chrome/browser/chrome_browser_main_android.cc b/chrome/browser/chrome_browser_main_android.cc
+index c183c4d..a704824 100644
+--- a/chrome/browser/chrome_browser_main_android.cc
++++ b/chrome/browser/chrome_browser_main_android.cc
+@@ -6,7 +6,7 @@
+ 
+ #include <memory>
+ 
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #include "base/android/application_status_listener.h"
+ #include "base/android/jni_android.h"
+ #include "base/android/scudo_features.h"
+@@ -123,7 +123,7 @@ void ChromeBrowserMainPartsAndroid::PostBrowserStart() {
+   // Statsd (Westworld) as atoms.
+   // TODO: crbug.com/512252292 - Add link to the readme doc for more background
+   // and context after it's created.
+-  if (base::android::apk_info::package_name() != "org.aeribrowser.dev") {
++  if (!base::android::IsAeriBrowser()) {
+     chrome::android::westworld::AndroidAtomsLogger::Initialize();
+   }
+ 
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index e548689..9ebf05e 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -550,7 +550,7 @@
+ #include "services/service_manager/public/mojom/interface_provider_spec.mojom.h"
+ #elif BUILDFLAG(IS_ANDROID)
+ #include "base/android/android_info.h"
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #include "base/android/application_status_listener.h"
+ #include "base/feature_list.h"
+ #include "chrome/browser/android/customtabs/client_data_header_web_contents_observer.h"  // nogncheck crbug.com/40147906
+@@ -953,7 +953,7 @@ bool IsIsolatedWebAppUrl(const GURL& url) {
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ bool UsesAeriBrowserUi() {
+-  return base::android::apk_info::package_name() == "org.aeribrowser.dev" &&
++  return base::android::IsAeriBrowser() &&
+          !base::CommandLine::ForCurrentProcess()->HasSwitch(
+              "disable-aeri-toolbar");
+ }
+diff --git a/chrome/browser/domain_reliability/service_factory.cc b/chrome/browser/domain_reliability/service_factory.cc
+index 8d886bd..0005175 100644
+--- a/chrome/browser/domain_reliability/service_factory.cc
++++ b/chrome/browser/domain_reliability/service_factory.cc
+@@ -10,7 +10,7 @@
+ #include "chrome/common/chrome_switches.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #endif
+ 
+ namespace domain_reliability {
+@@ -30,7 +30,7 @@ const char kUploadReporterString[] = "chrome";
+ 
+ bool ShouldCreateService(const DomainReliabilityServiceDelegate* delegate) {
+ #if BUILDFLAG(IS_ANDROID)
+-  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++  if (base::android::IsAeriBrowser()) {
+     return false;
+   }
+ #endif
+diff --git a/chrome/browser/metrics/chrome_metrics_service_accessor.cc b/chrome/browser/metrics/chrome_metrics_service_accessor.cc
+index 950fbd5..a707b6f 100644
+--- a/chrome/browser/metrics/chrome_metrics_service_accessor.cc
++++ b/chrome/browser/metrics/chrome_metrics_service_accessor.cc
+@@ -14,7 +14,7 @@
+ #include "content/public/browser/browser_thread.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #endif
+ 
+ namespace {
+@@ -41,7 +41,7 @@ bool ChromeMetricsServiceAccessor::IsMetricsAndCrashReportingEnabled() {
+ bool ChromeMetricsServiceAccessor::IsMetricsAndCrashReportingEnabled(
+     PrefService* local_state) {
+ #if BUILDFLAG(IS_ANDROID)
+-  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++  if (base::android::IsAeriBrowser()) {
+     return false;
+   }
+ #endif
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index 474f01a..8f5f5b3 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -34,7 +34,7 @@
+ #include "build/build_config.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/browser_process.h"
+@@ -1482,7 +1482,7 @@ void ProfileNetworkContextService::ConfigureNetworkContextParamsInternal(
+   bool send_certificate_reports = true;
+ #if BUILDFLAG(IS_ANDROID)
+   send_certificate_reports =
+-      base::android::apk_info::package_name() != "org.aeribrowser.dev";
++      !base::android::IsAeriBrowser();
+ #endif
+   network_context_params->enable_certificate_reporting = send_certificate_reports;
+ 
+diff --git a/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java b/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
+index ab11d2e..dd0b083 100644
+--- a/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
++++ b/chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/ui/bottombar/BottomBarConfigUtils.java
+@@ -8,6 +8,7 @@ import android.content.Context;
+ 
+ import androidx.annotation.IntDef;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.CommandLine;
+ import org.chromium.base.DeviceInfo;
+ import org.chromium.base.ResettersForTesting;
+@@ -118,7 +119,7 @@ public class BottomBarConfigUtils {
+ 
+     /** Returns whether the Aeri APK supplies the browsing toolbar. */
+     public static boolean isAeriToolbarEnabled(Context context) {
+-        return "org.aeribrowser.dev".equals(context.getPackageName())
++        return ContextUtils.isAeriBrowser(context)
+                 && (!CommandLine.isInitialized()
+                         || !CommandLine.getInstance().hasSwitch("disable-aeri-toolbar"));
+     }
+diff --git a/chrome/renderer/net/net_error_helper.cc b/chrome/renderer/net/net_error_helper.cc
+index 95df467..9c6932c 100644
+--- a/chrome/renderer/net/net_error_helper.cc
++++ b/chrome/renderer/net/net_error_helper.cc
+@@ -62,7 +62,7 @@
+ #include "url/gurl.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-#include "base/android/apk_info.h"
++#include "base/android/aeri_package.h"
+ #include "chrome/common/offline_page_auto_fetcher.mojom.h"
+ #endif
+ 
+@@ -101,7 +101,7 @@ bool IsRunningInForcedAppMode() {
+ 
+ void SetAeriErrorPageStyle(LocalizedError::PageState& state) {
+ #if BUILDFLAG(IS_ANDROID)
+-  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++  if (base::android::IsAeriBrowser()) {
+     state.strings.Set("aeriErrorPage", true);
+   }
+ #endif
+diff --git a/chrome/browser/ui/android/bottombar/BUILD.gn b/chrome/browser/ui/android/bottombar/BUILD.gn
+index 2ddec7e..c78f3d0 100644
+--- a/chrome/browser/ui/android/bottombar/BUILD.gn
++++ b/chrome/browser/ui/android/bottombar/BUILD.gn
+@@ -40,6 +40,7 @@ android_library("config_java") {
+     "//base:command_line_java",
+     "//base:metrics_java",
+     "//base:resetters_java",
++    "//base:tasks_java",
+     "//base:tristate_java",
+     "//build/android:build_java",
+     "//chrome/browser/flags:java",

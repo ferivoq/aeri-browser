@@ -1,0 +1,215 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
+index 6dcc434be66..630c1ba2b2f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/externalnav/ExternalNavigationDelegateImpl.java
+@@ -7,6 +7,7 @@ package org.chromium.chrome.browser.externalnav;
+ import static org.chromium.build.NullUtil.assumeNonNull;
+ 
+ import android.app.Activity;
++import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.PackageManager;
+@@ -29,6 +30,7 @@ import org.chromium.base.PackageManagerUtils;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriAppLinkPrompt;
+ import org.chromium.chrome.browser.aeri.AeriSitePolicy;
+ import org.chromium.chrome.browser.ChromeTabbedActivity2;
+ import org.chromium.chrome.browser.IntentHandler;
+@@ -173,6 +175,18 @@ public class ExternalNavigationDelegateImpl implements ExternalNavigationDelegat
+                 && AeriSitePolicy.keepsLinks(context, contents.getLastCommittedUrl(), incognito);
+     }
+ 
++    @Override
++    public boolean showWebAppChoice(
++            GURL url,
++            List<ResolveInfo> handlers,
++            Callback<ComponentName> openApp,
++            Runnable openBrowser,
++            Runnable cancel) {
++        Activity activity = ContextUtils.activityFromContext(getContext());
++        return activity != null
++                && AeriAppLinkPrompt.show(activity, mTab, url, handlers, openApp, openBrowser, cancel);
++    }
++
+     @Override
+     public boolean isApplicationInForeground() {
+         return ApplicationStatus.getStateForApplication()
+diff --git a/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationDelegate.java b/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationDelegate.java
+index 9202519fd5e..c21b97a10a4 100644
+--- a/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationDelegate.java
++++ b/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationDelegate.java
+@@ -4,6 +4,7 @@
+ 
+ package org.chromium.components.external_intents;
+ 
++import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ResolveInfo;
+@@ -54,6 +55,19 @@ public interface ExternalNavigationDelegate {
+     boolean shouldDisableExternalIntentRequestsForUrl(
+             ExternalNavigationParams params, Intent intent);
+ 
++    /**
++     * Offers the user a choice for a web link with installed app handlers.
++     * If shown, invoke exactly one action asynchronously when the choice is dismissed.
++     */
++    default boolean showWebAppChoice(
++            GURL url,
++            List<ResolveInfo> handlers,
++            Callback<ComponentName> openApp,
++            Runnable openBrowser,
++            Runnable cancel) {
++        return false;
++    }
++
+     /** Adds a window id to the intent, if necessary. */
+     void maybeSetWindowId(Intent intent);
+ 
+diff --git a/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationHandler.java b/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationHandler.java
+index c1e98f1b7a8..d4914973168 100644
+--- a/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationHandler.java
++++ b/components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationHandler.java
+@@ -2043,6 +2043,17 @@ public class ExternalNavigationHandler implements ExternalNavigationHelper {
+                 navigationChainBlocksExternalNavigation(
+                         params, resolvingInfos, isExternalProtocol, shouldReturnAsResult);
+ 
++        if (maybeShowWebAppChoice(
++                params,
++                targetIntent,
++                intentTargetUrl,
++                browserFallbackUrl,
++                resolvingInfos,
++                navigationChainResult,
++                shouldReturnAsResult)) {
++            return OverrideUrlLoadingResult.forAsyncAction();
++        }
++
+         // Short-circuit expensive queryIntentActivities calls below since we won't prompt anyways
+         // for protocols the browser can handle.
+         if (navigationChainResult == NavigationChainResult.REQUIRES_PROMPT && !isExternalProtocol) {
+@@ -2169,6 +2180,121 @@ public class ExternalNavigationHandler implements ExternalNavigationHelper {
+                 intentTargetUrl);
+     }
+ 
++    private boolean maybeShowWebAppChoice(
++            ExternalNavigationParams params,
++            Intent targetIntent,
++            GURL targetUrl,
++            GURL browserFallbackUrl,
++            QueryIntentActivitiesSupplier resolvingInfos,
++            @NavigationChainResult int chainResult,
++            boolean shouldReturnAsResult) {
++        boolean intentLink = UrlUtilities.hasIntentScheme(params.getUrl());
++        GURL browserUrl =
++                intentLink && !browserFallbackUrl.isEmpty() ? browserFallbackUrl : targetUrl;
++        if ((!intentLink && !UrlUtilities.isHttpOrHttps(params.getUrl()))
++                || !UrlUtilities.isHttpOrHttps(browserUrl)
++                || !targetUrl.isValid()
++                || !Intent.ACTION_VIEW.equals(targetIntent.getAction())
++                || targetIntent.getData() == null
++                || !params.isMainFrame()
++                || params.isSandboxedMainFrame()
++                || !params.isTabInBrowser()
++                || params.isBackgroundTabNavigation()
++                || params.isIncognito()
++                || params.isFromIntent()
++                || shouldReturnAsResult
++                || !targetUrl.getUsername().isEmpty()
++                || !targetUrl.getPassword().isEmpty()
++                || !browserUrl.getUsername().isEmpty()
++                || !browserUrl.getPassword().isEmpty()
++                || (!intentLink && browserUrl.equals(getLastCommittedUrl()))
++                || mDelegate.shouldDisableAllExternalIntents()) {
++            return false;
++        }
++
++        var initial = params.getRedirectHandler().getInitialNavigationState();
++        boolean followedLink = chainResult == NavigationChainResult.ALLOWED
++                && initial.isRendererInitiated
++                && initial.hasUserGesture
++                && (params.hasUserGesture() || params.isRedirect());
++        if (!followedLink) return false;
++
++        // MATCH_DEFAULT_ONLY omits apps that Android would not launch automatically.
++        // An explicit app choice can still offer their matching default-category filters.
++        List<ResolveInfo> appHandlers =
++                getAppChoiceHandlers(
++                        resolvingInfos.getIncludingNonDefaultResolveInfos(),
++                        UrlUtilities.isHttpOrHttps(targetUrl));
++        if (appHandlers.isEmpty()
++                || (!intentLink && staysInSameWebAppSite(params, browserUrl, appHandlers))) {
++            return false;
++        }
++
++        Runnable openBrowser = () -> {
++            var callback = params.getRequiredAsyncActionTakenCallback();
++            if (callback == null) return;
++            // Continuing the same link must not offer the same external handoff again.
++            params.getRedirectHandler().setShouldNotOverrideUrlLoadingOnCurrentRedirectChain();
++            callback.onResult(AsyncActionTakenParams.forNavigate(browserUrl, params));
++        };
++        return mDelegate.showWebAppChoice(
++                browserUrl,
++                appHandlers,
++                component -> {
++                    var callback = params.getRequiredAsyncActionTakenCallback();
++                    if (callback == null) return;
++                    Intent appIntent = new Intent(Intent.ACTION_VIEW, targetIntent.getData())
++                            .addCategory(Intent.CATEGORY_BROWSABLE)
++                            .setComponent(component);
++                    var result = startActivity(appIntent, params);
++                    if (result.getResultType()
++                            == OverrideUrlLoadingResultType.OVERRIDE_WITH_EXTERNAL_INTENT) {
++                        callback.onResult(AsyncActionTakenParams.forExternalIntentLaunched(true, params));
++                    } else {
++                        openBrowser.run();
++                    }
++                },
++                openBrowser,
++                () -> {
++                    var callback = params.getRequiredAsyncActionTakenCallback();
++                    if (callback != null) callback.onResult(AsyncActionTakenParams.forNoAction());
++                });
++    }
++
++    private List<ResolveInfo> getAppChoiceHandlers(
++            List<ResolveInfo> resolvingInfos, boolean requireSpecializedWebHandler) {
++        List<ResolveInfo> handlers = new ArrayList<>();
++        for (ResolveInfo handler : resolvingInfos) {
++            if (handler.activityInfo != null
++                    && handler.activityInfo.exported
++                    && handler.filter != null
++                    && handler.filter.hasCategory(Intent.CATEGORY_DEFAULT)
++                    && (!requireSpecializedWebHandler
++                            || matchResolveInfoExceptWildCardHost(handler, null))) {
++                handlers.add(handler);
++            }
++        }
++        return handlers;
++    }
++
++    private boolean staysInSameWebAppSite(
++            ExternalNavigationParams params, GURL url, List<ResolveInfo> handlers) {
++        if (!params.isRendererInitiated()) return false;
++        GURL previous = getLastCommittedUrl();
++        if (previous == null) previous = params.getReferrerUrl();
++        if (!UrlUtilities.isHttpOrHttps(previous)
++                || !TextUtils.equals(url.getHost(), previous.getHost())) {
++            return false;
++        }
++
++        Intent previousIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(previous.getSpec()))
++                .addCategory(Intent.CATEGORY_BROWSABLE);
++        return resolversSubsetOf(
++                handlers,
++                getAppChoiceHandlers(
++                        queryIntentActivitiesIncludingNonDefault(previousIntent), true));
++    }
++
+     private boolean shouldBlockExternalNavigationForHttpProtocols(
+             boolean allowExternalNavigation,
+             boolean shouldReturnAsResult,

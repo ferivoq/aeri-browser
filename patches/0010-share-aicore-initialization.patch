@@ -1,0 +1,37 @@
+diff --git a/services/on_device_model/android/java/src/org/chromium/on_device_model/MlKitAiCoreFactoryImpl.java b/services/on_device_model/android/java/src/org/chromium/on_device_model/MlKitAiCoreFactoryImpl.java
+index f22bdf38ff..5ada595560 100644
+--- a/services/on_device_model/android/java/src/org/chromium/on_device_model/MlKitAiCoreFactoryImpl.java
++++ b/services/on_device_model/android/java/src/org/chromium/on_device_model/MlKitAiCoreFactoryImpl.java
+@@ -31,25 +31,20 @@ public class MlKitAiCoreFactoryImpl implements AiCoreFactory {
+     @Override
+     public AiCoreSessionBackend createSessionBackend(
+             ModelExecutionFeature feature, SessionParams params) {
+-        ensureMlKitInitialized();
+-
+-        // Create a GenerativeModel instance for session backend.
+-        GenerationConfig config = new GenerationConfig.Builder().build();
+-        GenerativeModel generativeModel = Generation.INSTANCE.getClient(config);
+-
+-        return new MlKitAiCoreSessionBackendImpl(generativeModel, params);
++        return new MlKitAiCoreSessionBackendImpl(createPromptModel(), params);
+     }
+ 
+     @Override
+     public AiCoreModelDownloaderBackend createModelDownloader(
+             ModelExecutionFeature feature, DownloaderParams params) {
+-        ensureMlKitInitialized();
++        return new MlKitAiCoreModelDownloaderBackendImpl(createPromptModel());
++    }
+ 
+-        // Create a GenerativeModel instance for model downloader.
++    /** Creates a Prompt API client after the shared, lazy ML Kit initialization. */
++    public static GenerativeModel createPromptModel() {
++        ensureMlKitInitialized();
+         GenerationConfig config = new GenerationConfig.Builder().build();
+-        GenerativeModel generativeModel = Generation.INSTANCE.getClient(config);
+-
+-        return new MlKitAiCoreModelDownloaderBackendImpl(generativeModel);
++        return Generation.INSTANCE.getClient(config);
+     }
+ 
+     /**

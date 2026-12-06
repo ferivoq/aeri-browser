@@ -1,0 +1,39 @@
+---
+import Icon from '../Icon.astro';
+import ScreenCapture from './ScreenCapture.astro';
+import { device, release } from '../../data/release';
+
+const frontSize = '(max-width: 680px) clamp(104px, 29.5vw, 152px), clamp(137px, 13.7vw, 190px)';
+---
+<section class="hero" id="download" aria-labelledby="intro-title">
+  <div class="introduction">
+    <h1 id="intro-title">Aeri <span>Browser</span></h1>
+    <p class="hero-description">An Android browser with the address bar at the bottom. Swipe across it to switch tabs.</p>
+    <div class="download">
+      <div class="download-actions">
+        {release ? <>
+          <a class="download-link" data-download href={release.download_url} rel="noopener noreferrer"><Icon name="download" />Download APK</a>
+          <a class="install-help" href="releases.html#install" data-info-sheet="install">How to install</a>
+        </> : <a class="download-link" href="releases.html">Release notes</a>}
+      </div>
+      <p class="download-platform">Android {device.minAndroid}+ · {device.architecture}{release && ` · ${release.sizeLabel}`}</p>
+      {release && <p class="download-expiry"><a href="releases.html">{release.prerelease ? 'Pre-release ' : 'Version '}{release.version}</a></p>}
+    </div>
+  </div>
+  <figure class="app-stage">
+    <div class="screen-spread">
+      <ScreenCapture
+        hero class="secondary-capture" slug="site-appearance" alt="" aria-hidden="true"
+        sizes="(max-width: 680px) clamp(92px, 26.2vw, 135px), clamp(122px, 12.1vw, 168px)"
+      />
+      <div class="capture-window">
+        <div class="capture-track" id="capture-track">
+          <ScreenCapture hero slug="browsing-floating" sizes={frontSize} fetchpriority="high"
+            alt="Van Gogh’s The Starry Night on Wikipedia above Aeri’s floating address bar." />
+          <ScreenCapture hero slug="browsing-classic" sizes={frontSize} aria-hidden="true" fetchpriority="low"
+            alt="The same painting above Aeri’s full-width Classic toolbar." />
+        </div>
+      </div>
+    </div>
+  </figure>
+</section>

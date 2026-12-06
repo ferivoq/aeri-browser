@@ -1,0 +1,81 @@
+---
+const palettes = ['Aeri', 'Mint', 'Light', 'Sepia', 'Rose', 'Sky', 'Sage', 'Custom'];
+---
+
+<div class="appearance-control" hidden>
+  <button type="button" class="exit-reader" data-exit-reader hidden>Exit reader</button>
+  <button type="button" class="appearance-toggle" id="appearance-toggle"
+    aria-label="Aa Appearance" title="Reader and site appearance"
+    aria-haspopup="dialog" aria-expanded="false" aria-controls="appearance-menu">
+    <span class="type-mark" aria-hidden="true">Aa</span>
+    <span class="appearance-word">Appearance</span>
+  </button>
+  <div class="appearance-menu" id="appearance-menu" role="dialog" aria-labelledby="appearance-title" hidden>
+    <div class="ap-heading">
+      <h2 id="appearance-title">Appearance</h2>
+      <button type="button" class="ap-done" data-appearance-close>Done</button>
+    </div>
+    <div class="ap-body">
+      <fieldset class="ap-colours">
+        <legend>Page colour</legend>
+        <div class="ap-swatches">
+          {palettes.map(label => {
+            const value = label.toLowerCase();
+            return (
+              <label class="ap-palette">
+                <input type="radio" name="palette" value={value} />
+                <span class={`ap-sample ap-sample-${value}`} aria-hidden="true">Aa</span>
+                <span>{label}</span>
+              </label>
+            );
+          })}
+        </div>
+        <label class="ap-row ap-tint" data-custom-tint>
+          <span>Custom tint</span>
+          <input type="color" data-pref="tint" value="#b6a4b8" />
+        </label>
+      </fieldset>
+      <label class="ap-row ap-reader">
+        <span>Reader view</span>
+        <input type="checkbox" role="switch" data-pref="reader" />
+      </label>
+      <label class="ap-row">
+        <span>Font</span>
+        <select data-pref="font">
+          <option value="original">Default</option>
+          <option value="sans">Sans serif</option>
+          <option value="serif">Serif</option>
+          <option value="mono">Monospace</option>
+        </select>
+      </label>
+      <div class="ap-row" role="group" aria-labelledby="ap-size-label">
+        <span id="ap-size-label">Text size</span>
+        <div class="ap-stepper">
+          <button type="button" data-size-step="-1" aria-label="Decrease text size">−</button>
+          <output data-size-value aria-label="Text size">100%</output>
+          <button type="button" data-size-step="1" aria-label="Increase text size">+</button>
+        </div>
+      </div>
+      <details class="ap-layout">
+        <summary>Text layout</summary>
+        <label class="ap-row">
+          <span>Line spacing</span>
+          <select data-pref="spacing">
+            <option value="compact">Compact</option>
+            <option value="normal">Normal</option>
+            <option value="relaxed">Relaxed</option>
+          </select>
+        </label>
+        <label class="ap-row">
+          <span>Line width</span>
+          <select data-pref="width">
+            <option value="narrow">Narrow</option>
+            <option value="normal">Normal</option>
+            <option value="wide">Wide</option>
+          </select>
+        </label>
+      </details>
+      <button type="button" class="ap-reset" data-appearance-reset>Reset appearance</button>
+    </div>
+  </div>
+</div>

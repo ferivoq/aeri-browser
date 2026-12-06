@@ -1,0 +1,24 @@
+---
+interface Props {
+  page: 'home' | 'releases';
+}
+
+const isHome = Astro.props.page === 'home';
+---
+
+<footer class={isHome ? 'home-footer' : undefined}>
+  {isHome ? (
+    <a class="footer-brand" href="#main"><img src="assets/aeri.svg" width="27" height="27" alt="" />Aeri Browser</a>
+  ) : (
+    <span>Aeri Browser · 2026</span>
+  )}
+  <nav aria-label="Footer">
+    {isHome ? <a href="releases.html">Release notes</a> : (
+      <>
+        <a href="index.html#faq">FAQ</a>
+        <a href="index.html">Homepage</a>
+      </>
+    )}
+    <a href={isHome ? '#github' : 'index.html#github'}>Aeri project</a>
+  </nav>
+</footer>

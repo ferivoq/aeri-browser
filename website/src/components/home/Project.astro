@@ -1,0 +1,22 @@
+---
+import { repositoryUrl } from '../../data/release';
+import Icon from '../Icon.astro';
+---
+<section class="project" id="github" aria-labelledby="project-title">
+  <div class="project-source">
+    <div class="project-heading">
+      <img src="assets/aeri.svg" alt="" width="44" height="44">
+      <h2 id="project-title">The Aeri project</h2>
+    </div>
+    <p>Created by <a href="https://ferencmeszaros.hu/" rel="me">Mészáros Ferenc</a>. Aeri’s design draws inspiration from Arc Search on mobile, Ardia, and Lens Browser.</p>
+    <p>Aeri is open source. You can change the browser and share your own build under the <a href="LICENSE.txt">BSD 3-Clause license</a>.</p>
+    <p class="project-repo"><a href={repositoryUrl}>View source on GitHub</a></p>
+  </div>
+  <div class="project-privacy">
+    <div class="project-heading">
+      <Icon name="shield" />
+      <h3>We don’t track what you read.</h3>
+    </div>
+    <p>We don’t collect your browsing history. Aeri disables Chromium’s usage reports and crash uploads. This site has no tracking cookies or analytics scripts.</p>
+  </div>
+</section>

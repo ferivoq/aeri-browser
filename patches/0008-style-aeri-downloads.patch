@@ -1,0 +1,952 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/download/DownloadMessageUiDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/app/download/DownloadMessageUiDelegate.java
+index 5f5c686d46..bcde8961b0 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/download/DownloadMessageUiDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/download/DownloadMessageUiDelegate.java
+@@ -10,12 +10,14 @@ import android.content.Context;
+ import org.chromium.base.ApplicationStatus;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.app.ChromeActivity;
+ import org.chromium.chrome.browser.download.DownloadInfo;
+ import org.chromium.chrome.browser.download.DownloadManagerService;
+ import org.chromium.chrome.browser.download.DownloadMessageUiController;
+ import org.chromium.chrome.browser.download.DownloadUtils;
+ import org.chromium.chrome.browser.profiles.OtrProfileId;
++import org.chromium.components.messages.MessageBannerProperties;
+ import org.chromium.components.messages.MessageDispatcher;
+ import org.chromium.components.messages.MessageDispatcherProvider;
+ import org.chromium.components.offline_items_collection.OfflineItem;
+@@ -71,6 +73,11 @@ public class DownloadMessageUiDelegate implements DownloadMessageUiController.De
+         DownloadManagerService.openDownloadsPage(otrProfileId, source);
+     }
+ 
++    @Override
++    public MessageBannerProperties.BannerStyle getProgressBannerStyle() {
++        return AeriDownloadStyle::banner;
++    }
++
+     @Override
+     public void openDownload(
+             @Nullable OfflineItem offlineItem,
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadActivity.java
+index ad62f8b0d0..e88578d24e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadActivity.java
+@@ -11,17 +11,21 @@ import android.os.Bundle;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.SnackbarActivity;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
++import org.chromium.chrome.browser.aeri.AeriFeedback;
+ import org.chromium.chrome.browser.back_press.BackPressHelper;
+ import org.chromium.chrome.browser.download.DownloadUtils;
+ import org.chromium.chrome.browser.download.home.DownloadManagerCoordinator;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfig;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfigHelper;
+ import org.chromium.chrome.browser.download.items.OfflineContentAggregatorNotificationBridgeUiFactory;
++import org.chromium.chrome.browser.night_mode.NightModeStateProvider;
+ import org.chromium.chrome.browser.profiles.OtrProfileId;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeControllerFactory;
+ import org.chromium.components.browser_ui.modaldialog.AppModalPresenter;
+ import org.chromium.components.embedder_support.util.UrlConstants;
++import org.chromium.ui.edge_to_edge.EdgeToEdgeSystemBarColorHelper;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+ import org.chromium.ui.modaldialog.ModalDialogManagerHolder;
+ import org.chromium.ui.permissions.ActivityAndroidPermissionDelegate;
+@@ -39,7 +43,7 @@ public class DownloadActivity extends SnackbarActivity implements ModalDialogMan
+     private @Nullable ModalDialogManager mModalDialogManager;
+ 
+     /** Caches the current URL for the filter being applied. */
+-    private @Nullable String mCurrentUrl;
++    private String mCurrentUrl = UrlConstants.DOWNLOADS_URL;
+ 
+     private final DownloadManagerCoordinator.Observer mUiObserver =
+             new DownloadManagerCoordinator.Observer() {
+@@ -50,14 +54,38 @@ public class DownloadActivity extends SnackbarActivity implements ModalDialogMan
+             };
+     private @Nullable OtrProfileId mOtrProfileId;
+ 
++    @Override
++    protected NightModeStateProvider createNightModeStateProvider() {
++        return new NightModeStateProvider() {
++            @Override
++            public boolean isInNightMode() {
++                return true;
++            }
++
++            @Override
++            public void addObserver(Observer observer) {}
++
++            @Override
++            public void removeObserver(Observer observer) {}
++        };
++    }
++
+     @Override
+     protected void onCreateInternal(@Nullable Bundle savedInstanceState) {
++        if (savedInstanceState != null) {
++            mCurrentUrl =
++                    savedInstanceState.getString(BUNDLE_KEY_CURRENT_URL, UrlConstants.DOWNLOADS_URL);
++        }
+         super.onCreateInternal(savedInstanceState);
++        getSnackbarManager().setViewStyler(AeriFeedback::styleSnackbar);
++        AeriDownloadStyle.opening(this);
++    }
+ 
+-        mCurrentUrl =
+-                savedInstanceState == null
+-                        ? UrlConstants.DOWNLOADS_URL
+-                        : savedInstanceState.getString(BUNDLE_KEY_CURRENT_URL);
++    @Override
++    protected void initializeSystemBarColors(EdgeToEdgeSystemBarColorHelper helper) {
++        int surface = AeriDownloadStyle.surfaceColor(this);
++        helper.setStatusBarColor(surface);
++        helper.setNavigationBarColor(surface);
+     }
+ 
+     @Override
+@@ -80,9 +108,9 @@ public class DownloadActivity extends SnackbarActivity implements ModalDialogMan
+         mPermissionDelegate = new ActivityAndroidPermissionDelegate(new WeakReference<>(this));
+         mOtrProfileId = DownloadUtils.getOtrProfileIdFromIntent(getIntent());
+ 
+-        assumeNonNull(mOtrProfileId);
+         DownloadManagerUiConfig config =
+                 DownloadManagerUiConfigHelper.fromFlags(this)
++                        .setUseAeriStyle(true)
+                         .setOtrProfileId(mOtrProfileId)
+                         .setIsSeparateActivity(true)
+                         .setShowPaginationHeaders(DownloadUtils.shouldShowPaginationHeaders())
+@@ -100,17 +128,23 @@ public class DownloadActivity extends SnackbarActivity implements ModalDialogMan
+                 DownloadManagerCoordinatorFactoryHelper.create(
+                         this, config, getSnackbarManager(), mModalDialogManager);
+         setContentView(mDownloadCoordinator.getView());
+-        assumeNonNull(mCurrentUrl);
++        AeriDownloadStyle.systemBars(this, !canColorStatusBarWithEdgeToEdgeHelper());
+         if (!showPrefetchContent) mDownloadCoordinator.updateForUrl(mCurrentUrl);
+         mDownloadCoordinator.addObserver(mUiObserver);
+         BackPressHelper.create(
+                 this, getOnBackPressedDispatcher(), mDownloadCoordinator.getBackPressHandlers());
+     }
+ 
++    @Override
++    public void finish() {
++        super.finish();
++        AeriDownloadStyle.closing(this);
++    }
++
+     @Override
+     protected void onSaveInstanceState(Bundle outState) {
+         super.onSaveInstanceState(outState);
+-        if (mCurrentUrl != null) outState.putString(BUNDLE_KEY_CURRENT_URL, mCurrentUrl);
++        outState.putString(BUNDLE_KEY_CURRENT_URL, mCurrentUrl);
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadPage.java b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadPage.java
+index 8bfc32dfb8..d24aa055eb 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/download/home/DownloadPage.java
+@@ -59,6 +59,7 @@ public class DownloadPage extends BasicNativePage implements DownloadManagerCoor
+ 
+         DownloadManagerUiConfig config =
+                 DownloadManagerUiConfigHelper.fromFlags(activity)
++                        .setUseAeriStyle(true)
+                         .setOtrProfileId(otrProfileId)
+                         .setIsSeparateActivity(false)
+                         .setShowPaginationHeaders(DownloadUtils.shouldShowPaginationHeaders())
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiController.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiController.java
+index b26a52e7be..99a0da10bf 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiController.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiController.java
+@@ -11,6 +11,7 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.profiles.OtrProfileId;
+ import org.chromium.components.messages.MessageDispatcher;
++import org.chromium.components.messages.MessageBannerProperties;
+ import org.chromium.components.offline_items_collection.ContentId;
+ import org.chromium.components.offline_items_collection.OfflineContentProvider;
+ import org.chromium.components.offline_items_collection.OfflineItem;
+@@ -39,6 +40,10 @@ public interface DownloadMessageUiController extends OfflineContentProvider.Obse
+         /** @return The {@link ModalDialogManager} for showing download later dialog. */
+         @Nullable ModalDialogManager getModalDialogManager();
+ 
++        default MessageBannerProperties.@Nullable BannerStyle getProgressBannerStyle() {
++            return null;
++        }
++
+         /**
+          * Called by the controller before updating the UI so that it is only using the last focused
+          * activity for all purposes.
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerUiConfig.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerUiConfig.java
+index df85470e0b..9dee6ec394 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerUiConfig.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerUiConfig.java
+@@ -81,6 +81,7 @@ public class DownloadManagerUiConfig {
+ 
+     /** Whether to auto-focus the search box. */
+     public final boolean autoFocusSearchBox;
++    public final boolean useAeriStyle;
+ 
+     /** Constructor. */
+     private DownloadManagerUiConfig(Builder builder) {
+@@ -94,8 +95,9 @@ public class DownloadManagerUiConfig {
+         showPaginationHeaders = builder.mShowPaginationHeaders;
+         startWithPrefetchedContent = builder.mStartWithPrefetchedContent;
+         showDangerousItems = builder.mShowDangerousItems;
+-        inlineSearchBar = builder.mInlineSearchBar;
++        inlineSearchBar = !builder.mUseAeriStyle && builder.mInlineSearchBar;
+         autoFocusSearchBox = builder.mAutoFocusSearchBox;
++        useAeriStyle = builder.mUseAeriStyle;
+         edgeToEdgePadAdjusterGenerator = builder.mEdgeToEdgePadAdjusterGenerator;
+         showBlockedSensitiveItems = builder.mShowBlockedSensitiveItems;
+     }
+@@ -120,6 +122,7 @@ public class DownloadManagerUiConfig {
+         private @Nullable Function<View, EdgeToEdgePadAdjuster> mEdgeToEdgePadAdjusterGenerator;
+         private boolean mInlineSearchBar;
+         private boolean mAutoFocusSearchBox;
++        private boolean mUseAeriStyle;
+ 
+         public Builder(Context context) {
+             mSupportFullWidthImages = !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context);
+@@ -201,6 +204,11 @@ public class DownloadManagerUiConfig {
+             return this;
+         }
+ 
++        public Builder setUseAeriStyle(boolean useAeriStyle) {
++            mUseAeriStyle = useAeriStyle;
++            return this;
++        }
++
+         public DownloadManagerUiConfig build() {
+             return new DownloadManagerUiConfig(this);
+         }
+diff --git a/chrome/browser/download/internal/android/BUILD.gn b/chrome/browser/download/internal/android/BUILD.gn
+index e122e97daf..080c44ec94 100644
+--- a/chrome/browser/download/internal/android/BUILD.gn
++++ b/chrome/browser/download/internal/android/BUILD.gn
+@@ -115,6 +115,7 @@ android_library("java") {
+     "//base:base_java",
+     "//base:content_uri_utils_java",
+     "//build/android:build_java",
++    "//chrome/browser/aeri/android:java",
+     "//chrome/browser/download/android:features_java",
+     "//chrome/browser/download/android:file_provider_java",
+     "//chrome/browser/download/android:java",
+diff --git a/chrome/browser/download/internal/android/java/res/layout/download_manager_in_progress_item.xml b/chrome/browser/download/internal/android/java/res/layout/download_manager_in_progress_item.xml
+index 1517bf1358..acf74004dd 100644
+--- a/chrome/browser/download/internal/android/java/res/layout/download_manager_in_progress_item.xml
++++ b/chrome/browser/download/internal/android/java/res/layout/download_manager_in_progress_item.xml
+@@ -15,7 +15,7 @@ found in the LICENSE file.
+     android:focusable="true"
+     android:background="@drawable/download_manager_item_background"
+     app:columnCount="3"
+-    app:rowCount="2">
++    app:rowCount="3">
+ 
+     <org.chromium.chrome.browser.download.home.list.view.CircularProgressView
+         android:id="@+id/action_button"
+@@ -23,7 +23,7 @@ found in the LICENSE file.
+         android:layout_marginEnd="16dp"
+         app:layout_column="0"
+         app:layout_row="0"
+-        app:layout_rowSpan="2"
++        app:layout_rowSpan="3"
+         app:layout_gravity="center_vertical"
+         style="@style/SmallCircularProgress" />
+ 
+@@ -52,11 +52,25 @@ found in the LICENSE file.
+         android:layout_height="48dp"
+         app:layout_column="2"
+         app:layout_row="0"
+-        app:layout_rowSpan="2"
++        app:layout_rowSpan="3"
+         app:layout_gravity="center_vertical"
+         android:background="@drawable/default_icon_background"
+         android:contentDescription="@string/download_notification_cancel_button"
+         android:src="@drawable/btn_close"
+         app:tint="@macro/default_icon_color" />
+ 
++    <ProgressBar
++        android:id="@+id/aeri_download_progress_track"
++        style="?android:attr/progressBarStyleHorizontal"
++        android:layout_width="0dp"
++        android:layout_height="5dp"
++        android:layout_marginTop="3dp"
++        android:layout_marginBottom="12dp"
++        android:importantForAccessibility="no"
++        android:max="100"
++        android:visibility="gone"
++        app:layout_column="1"
++        app:layout_row="2"
++        app:layout_gravity="fill_horizontal" />
++
+ </androidx.gridlayout.widget.GridLayout>
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java
+index 7c65c0c00a..2352c0baaa 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java
+@@ -28,6 +28,7 @@ import org.chromium.base.metrics.RecordUserAction;
+ import org.chromium.build.annotations.Initializer;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.internal.R;
+ import org.chromium.chrome.browser.download.items.OfflineContentAggregatorFactory;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -825,6 +826,15 @@ public class DownloadMessageUiControllerImpl implements DownloadMessageUiControl
+             info.description =
+                     getContext()
+                             .getString(R.string.download_message_download_in_progress_description);
++            if (downloadCount.inProgress == 1 && mDelegate.getProgressBannerStyle() != null) {
++                for (OfflineItem item : mTrackedItems.values()) {
++                    if (item.state == OfflineItemState.IN_PROGRESS && !item.title.isEmpty()) {
++                        info.description = item.title;
++                        info.descriptionMaxLines = 1;
++                        break;
++                    }
++                }
++            }
+ 
+             info.link = getContext().getString(R.string.details_link);
+         } else if (uiState == UiState.SHOW_RESULT) {
+@@ -1004,6 +1014,8 @@ public class DownloadMessageUiControllerImpl implements DownloadMessageUiControl
+                                     MessageBannerProperties.MESSAGE_IDENTIFIER,
+                                     MessageIdentifier.DOWNLOAD_PROGRESS)
+                             .build();
++            var style = mDelegate.getProgressBannerStyle();
++            if (style != null) mPropertyModel.set(MessageBannerProperties.BANNER_STYLE, style);
+         }
+ 
+         if (info.iconType == IconType.ANIMATED_VECTOR_DRAWABLE) {
+@@ -1030,6 +1042,10 @@ public class DownloadMessageUiControllerImpl implements DownloadMessageUiControl
+             mPropertyModel.set(
+                     MessageBannerProperties.ICON_TINT_COLOR,
+                     getContext().getColorStateList(info.iconColorTintList).getDefaultColor());
++        } else if (mDelegate.getProgressBannerStyle() != null) {
++            mPropertyModel.set(
++                    MessageBannerProperties.ICON_TINT_COLOR,
++                    AeriDownloadStyle.foreground(getContext()));
+         }
+         mPropertyModel.set(MessageBannerProperties.TITLE, info.message);
+ 
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerCoordinatorImpl.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerCoordinatorImpl.java
+index 4aeeb7d388..a42d315089 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerCoordinatorImpl.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/DownloadManagerCoordinatorImpl.java
+@@ -18,6 +18,8 @@ import org.chromium.base.metrics.RecordUserAction;
+ import org.chromium.base.task.PostTask;
+ import org.chromium.base.task.TaskTraits;
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadScreen;
+ import org.chromium.chrome.browser.download.home.filter.Filters;
+ import org.chromium.chrome.browser.download.home.filter.Filters.FilterType;
+ import org.chromium.chrome.browser.download.home.list.DateOrderedListCoordinator;
+@@ -30,6 +32,7 @@ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+ import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
+ import org.chromium.components.browser_ui.widget.selectable_list.SelectionDelegate;
++import org.chromium.components.browser_ui.widget.selectable_list.SelectionDelegate.SelectionObserver;
+ import org.chromium.components.feature_engagement.Tracker;
+ import org.chromium.components.offline_items_collection.OfflineContentProvider;
+ import org.chromium.components.offline_items_collection.OfflineItem;
+@@ -51,14 +54,15 @@ class DownloadManagerCoordinatorImpl
+     private final DateOrderedListCoordinator mListCoordinator;
+     private final DeleteUndoCoordinator mDeleteCoordinator;
+ 
+-    private final ToolbarCoordinator mToolbarCoordinator;
++    private final @Nullable ToolbarCoordinator mToolbarCoordinator;
++    private final @Nullable SelectionObserver<ListItem> mAeriSelectionObserver;
+     private final SelectionDelegate<ListItem> mSelectionDelegate;
+ 
+     private final Activity mActivity;
+     private final Callback<Context> mSettingsNavigation;
+     private final BackPressHandler[] mBackPressHandlers;
+ 
+-    private ViewGroup mMainView;
++    private final ViewGroup mMainView;
+ 
+     private boolean mMuteFilterChanges;
+ 
+@@ -95,26 +99,44 @@ class DownloadManagerCoordinatorImpl
+                         faviconProvider,
+                         openWithHandler,
+                         discardableReferencePool);
+-        mToolbarCoordinator =
+-                new ToolbarCoordinator(
+-                        mActivity,
+-                        this,
+-                        /* listActionDelegate= */ mListCoordinator,
+-                        /* listContentView= */ mListCoordinator.getView(),
+-                        mSelectionDelegate,
+-                        config,
+-                        tracker);
+-
+-        initializeView();
++        AeriDownloadScreen aeriScreen = null;
++        if (config.useAeriStyle) {
++            mToolbarCoordinator = null;
++            var screen = new AeriDownloadScreen(
++                    activity,
++                    mListCoordinator.getView(),
++                    config.isSeparateActivity ? this::close : null,
++                    this::openSettings,
++                    mSelectionDelegate::clearSelection,
++                    mListCoordinator::shareSelectedItems,
++                    mListCoordinator::deleteSelectedItems,
++                    mListCoordinator::setSearchQuery);
++            aeriScreen = screen;
++            mAeriSelectionObserver = selection -> screen.updateSelection(selection.size());
++            mSelectionDelegate.addObserver(mAeriSelectionObserver);
++            mMainView = screen.getView();
++        } else {
++            mAeriSelectionObserver = null;
++            mToolbarCoordinator =
++                    new ToolbarCoordinator(
++                            mActivity,
++                            this,
++                            /* listActionDelegate= */ mListCoordinator,
++                            /* listContentView= */ mListCoordinator.getView(),
++                            mSelectionDelegate,
++                            config,
++                            tracker);
++            mMainView = createChromiumView(mToolbarCoordinator.getView());
++        }
+         if (config.startWithPrefetchedContent) {
+             updateForUrl(Filters.toUrl(Filters.FilterType.PREFETCHED));
+         }
+         RecordUserAction.record("Android.DownloadManager.Open");
+ 
+-        mBackPressHandlers = createBackPressHandlers();
++        mBackPressHandlers = createBackPressHandlers(aeriScreen);
+     }
+ 
+-    private BackPressHandler[] createBackPressHandlers() {
++    private BackPressHandler[] createBackPressHandlers(@Nullable AeriDownloadScreen aeriScreen) {
+         List<BackPressHandler> handlers = new ArrayList<>();
+         BackPressHandler searchHandler = mListCoordinator.getSearchBackPressHandler();
+ 
+@@ -123,7 +145,11 @@ class DownloadManagerCoordinatorImpl
+         }
+ 
+         handlers.add(mListCoordinator.getBackPressHandler());
+-        handlers.add(mToolbarCoordinator);
++        if (aeriScreen != null) {
++            handlers.add(aeriScreen);
++        } else if (mToolbarCoordinator != null) {
++            handlers.add(mToolbarCoordinator);
++        }
+ 
+         return handlers.toArray(new BackPressHandler[0]);
+     }
+@@ -132,9 +158,9 @@ class DownloadManagerCoordinatorImpl
+      * Creates the top level layout for download home including the toolbar.
+      * TODO(crbug.com/41411681) : Investigate if it is better to do in XML.
+      */
+-    private void initializeView() {
+-        mMainView = new FrameLayout(mActivity);
+-        mMainView.setBackgroundColor(SemanticColorUtils.getDefaultBgColor(mActivity));
++    private ViewGroup createChromiumView(View toolbar) {
++        FrameLayout mainView = new FrameLayout(mActivity);
++        mainView.setBackgroundColor(SemanticColorUtils.getDefaultBgColor(mActivity));
+ 
+         FrameLayout.LayoutParams listParams =
+                 new FrameLayout.LayoutParams(
+@@ -147,14 +173,15 @@ class DownloadManagerCoordinatorImpl
+                         .getDimensionPixelOffset(R.dimen.selectable_list_toolbar_height),
+                 0,
+                 0);
+-        mMainView.addView(mListCoordinator.getView(), listParams);
++        mainView.addView(mListCoordinator.getView(), listParams);
+ 
+         FrameLayout.LayoutParams toolbarParams =
+                 new FrameLayout.LayoutParams(
+                         FrameLayout.LayoutParams.MATCH_PARENT,
+                         FrameLayout.LayoutParams.WRAP_CONTENT);
+         toolbarParams.gravity = Gravity.TOP;
+-        mMainView.addView(mToolbarCoordinator.getView(), toolbarParams);
++        mainView.addView(toolbar, toolbarParams);
++        return mainView;
+     }
+ 
+     private DateOrderedListObserver createDateOrderedListObserver() {
+@@ -178,7 +205,8 @@ class DownloadManagerCoordinatorImpl
+     public void destroy() {
+         mDeleteCoordinator.destroy();
+         mListCoordinator.destroy();
+-        mToolbarCoordinator.destroy();
++        if (mToolbarCoordinator != null) mToolbarCoordinator.destroy();
++        if (mAeriSelectionObserver != null) mSelectionDelegate.removeObserver(mAeriSelectionObserver);
+     }
+ 
+     @Override
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyCoordinator.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyCoordinator.java
+index d10d73f5d4..b5dea9022a 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyCoordinator.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyCoordinator.java
+@@ -33,12 +33,12 @@ public class EmptyCoordinator implements OfflineItemFilterObserver, FilterCoordi
+     private boolean mShowingPrefetch;
+ 
+     /** Creates a {@link EmptyCoordinator} instance that monitors {@code source}. */
+-    public EmptyCoordinator(Context context, OfflineItemFilterSource source) {
++    public EmptyCoordinator(Context context, OfflineItemFilterSource source, boolean useAeriStyle) {
+         mSource = source;
+ 
+         mSource.addObserver(this);
+ 
+-        mView = new EmptyView(context);
++        mView = new EmptyView(context, useAeriStyle);
+         PropertyModelChangeProcessor.create(mModel, mView, new EmptyViewBinder());
+ 
+         calculateState();
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyView.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyView.java
+index 3990bbbf7d..d426032e17 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyView.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/empty/EmptyView.java
+@@ -14,6 +14,7 @@ import android.widget.TextView;
+ import androidx.annotation.StringRes;
+ 
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.home.empty.EmptyProperties.State;
+ import org.chromium.chrome.browser.download.internal.R;
+ import org.chromium.ui.widget.LoadingView;
+@@ -27,7 +28,7 @@ class EmptyView {
+     private final LoadingView mLoadingView;
+ 
+     /** Creates a new {@link EmptyView} instance from {@code context}. */
+-    public EmptyView(Context context) {
++    public EmptyView(Context context, boolean useAeriStyle) {
+         mView =
+                 (ViewGroup)
+                         LayoutInflater.from(context)
+@@ -41,6 +42,7 @@ class EmptyView {
+                 (TextView) mView.findViewById(R.id.empty_state_text_description);
+         emptyStateSubheadingView.setText(
+                 R.string.download_manager_no_downloads_view_offline_or_share);
++        if (useAeriStyle) AeriDownloadStyle.empty(emptyStateIcon, mEmptyView, emptyStateSubheadingView);
+ 
+         mLoadingView = (LoadingView) mView.findViewById(R.id.empty_state_loading);
+     }
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterCoordinator.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterCoordinator.java
+index 824745017b..95c58ca485 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterCoordinator.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterCoordinator.java
+@@ -8,13 +8,16 @@ import android.content.Context;
+ import android.view.View;
+ 
+ import androidx.annotation.IntDef;
++import androidx.recyclerview.widget.RecyclerView;
+ 
+ import org.chromium.base.ObserverList;
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfig;
+ import org.chromium.chrome.browser.download.home.filter.Filters.FilterType;
+ import org.chromium.chrome.browser.download.internal.R;
+ import org.chromium.components.browser_ui.widget.chips.ChipsCoordinator;
++import org.chromium.components.browser_ui.widget.chips.ChipView;
+ import org.chromium.ui.modelutil.PropertyModel;
+ import org.chromium.ui.modelutil.PropertyModelChangeProcessor;
+ 
+@@ -64,12 +67,24 @@ public class FilterCoordinator {
+         mChipsProvider =
+                 new FilterChipsProvider(context, type -> handleChipSelected(), chipFilterSource);
+         mChipsCoordinator = new ChipsCoordinator(context, mChipsProvider.getChips());
++        if (config.useAeriStyle && mChipsCoordinator.getView() instanceof RecyclerView chips) {
++            chips.addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
++                @Override
++                public void onChildViewAttachedToWindow(View view) {
++                    if (view instanceof ChipView chip) AeriDownloadStyle.filter(chip);
++                }
++
++                @Override
++                public void onChildViewDetachedFromWindow(View view) {}
++            });
++        }
+         mChipsCoordinator.setSpaceItemDecoration(
+                 context.getResources().getDimensionPixelSize(R.dimen.chip_list_chip_spacing),
+                 context.getResources().getDimensionPixelSize(R.dimen.chip_list_side_padding));
+         mExploreOfflineTabVisibilitySupplier = exploreOfflineTabVisibilitySupplier;
+ 
+         mView = new FilterView(context);
++        if (config.useAeriStyle) mView.setContentPaddingTop(0);
+         PropertyModelChangeProcessor.create(mModel, mView, new FilterViewBinder());
+ 
+         mModel.set(FilterProperties.CHANGE_LISTENER, this::handleTabSelected);
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterView.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterView.java
+index 879c2e7aa4..4f04e6756a 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterView.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/filter/FilterView.java
+@@ -68,6 +68,10 @@ class FilterView {
+         return mView;
+     }
+ 
++    public void setContentPaddingTop(int pixels) {
++        mContentContainerView.setPaddingRelative(0, pixels, 0, 0);
++    }
++
+     /** Sets the content view of the widget to {@code view}. */
+     public void setContentView(View view) {
+         mContentContainerView.removeAllViews();
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListCoordinator.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListCoordinator.java
+index a1167e3695..e7e4cd7bb6 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListCoordinator.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListCoordinator.java
+@@ -21,6 +21,7 @@ import org.chromium.base.Log;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.dialogs.DownloadWarningBypassDialog;
+ import org.chromium.chrome.browser.download.home.DownloadHelpPageLauncher;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfig;
+@@ -166,9 +167,18 @@ public class DateOrderedListCoordinator implements ToolbarCoordinator.ToolbarLis
+                         model,
+                         discardableReferencePool);
+ 
+-        mEmptyCoordinator = new EmptyCoordinator(context, mMediator.getEmptySource());
++        mEmptyCoordinator = new EmptyCoordinator(context, mMediator.getEmptySource(), config.useAeriStyle);
+ 
+         mStorageCoordinator = new StorageCoordinator(context, mMediator.getFilterSource());
++        if (config.useAeriStyle) {
++            var storageSummary = mStorageCoordinator.getView();
++            AeriDownloadStyle.secondaryText(storageSummary);
++            storageSummary.setPaddingRelative(
++                    storageSummary.getPaddingStart(),
++                    storageSummary.getPaddingTop(),
++                    storageSummary.getPaddingEnd(),
++                    0);
++        }
+ 
+         mFilterCoordinator =
+                 new FilterCoordinator(
+@@ -179,7 +189,7 @@ public class DateOrderedListCoordinator implements ToolbarCoordinator.ToolbarLis
+         mFilterCoordinator.addObserver(mMediator::onFilterTypeSelected);
+         mFilterCoordinator.addObserver(filterObserver);
+         mFilterCoordinator.addObserver(mEmptyCoordinator);
+-        mFilterCoordinator.setShowDivider(!config.inlineSearchBar);
++        mFilterCoordinator.setShowDivider(!config.inlineSearchBar && !config.useAeriStyle);
+ 
+         if (config.inlineSearchBar) {
+             mSearchBarCoordinator =
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
+index b642d8a400..2450452a1e 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
+@@ -11,6 +11,8 @@ import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.graphics.Rect;
+ import android.view.View;
++import android.view.ViewGroup;
++import android.widget.TextView;
+ 
+ import androidx.core.view.ViewCompat;
+ import androidx.recyclerview.widget.DefaultItemAnimator;
+@@ -22,10 +24,15 @@ import androidx.recyclerview.widget.RecyclerView.State;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.home.DownloadManagerUiConfig;
+ import org.chromium.chrome.browser.download.home.list.DateOrderedListCoordinator.DateOrderedListObserver;
+ import org.chromium.chrome.browser.download.home.list.ListItem.OfflineItemListItem;
+ import org.chromium.chrome.browser.download.home.list.holder.ListItemViewHolder;
++import org.chromium.chrome.browser.download.home.list.holder.GenericViewHolder;
++import org.chromium.chrome.browser.download.home.list.holder.InProgressGenericViewHolder;
++import org.chromium.chrome.browser.download.home.list.holder.InProgressViewHolder;
++import org.chromium.chrome.browser.download.home.list.holder.SectionTitleViewHolder;
+ import org.chromium.chrome.browser.download.internal.R;
+ import org.chromium.components.browser_ui.widget.displaystyle.HorizontalDisplayStyle;
+ import org.chromium.components.browser_ui.widget.displaystyle.UiConfig;
+@@ -131,7 +138,32 @@ class DateOrderedListView {
+         // Do the final hook up to the underlying data adapter.
+         DateOrderedListViewAdapter adapter =
+                 new DateOrderedListViewAdapter(
+-                        mModel, new ModelChangeProcessor(mModel), ListItemViewHolder::create);
++                        mModel,
++                        new ModelChangeProcessor(mModel),
++                        (parent, type) -> {
++                            var holder = ListItemViewHolder.create(parent, type);
++                            if (!config.useAeriStyle) return holder;
++                            if (holder instanceof GenericViewHolder genericHolder) {
++                                genericHolder.enableAeriStyle();
++                            }
++                            if (holder instanceof GenericViewHolder
++                                    || holder instanceof InProgressGenericViewHolder) {
++                                var row = holder.itemView;
++                                AeriDownloadStyle.row(row, row.findViewById(R.id.title),
++                                        row.findViewById(R.id.caption),
++                                        holder instanceof GenericViewHolder);
++                            }
++                            if (holder instanceof InProgressViewHolder progressHolder) {
++                                progressHolder.enableAeriStyle();
++                            } else if (holder instanceof SectionTitleViewHolder) {
++                                var title = holder.itemView.<TextView>findViewById(R.id.date);
++                                AeriDownloadStyle.secondaryText(title);
++                                var margins = (ViewGroup.MarginLayoutParams) title.getLayoutParams();
++                                margins.topMargin /= 2;
++                                title.setLayoutParams(margins);
++                            }
++                            return holder;
++                        });
+         mView.setAdapter(adapter);
+         mView.post(adapter::notifyDataSetChanged);
+         mView.addOnScrollListener(
+@@ -241,6 +273,14 @@ class DateOrderedListView {
+             @ListUtils.ViewType
+             int viewType = ListUtils.getViewTypeForItem(mModel.get(position), mConfig);
+             switch (viewType) {
++                case ListUtils.ViewType.GENERIC: // fall through
++                case ListUtils.ViewType.IN_PROGRESS:
++                    if (mConfig.useAeriStyle) {
++                        outRect.left = mHorizontalPaddingPx;
++                        outRect.right = mHorizontalPaddingPx;
++                        outRect.bottom = mInterImagePaddingPx / 2;
++                    }
++                    break;
+                 case ListUtils.ViewType.IMAGE: // fall through
+                 case ListUtils.ViewType.IMAGE_FULL_WIDTH: // fall through
+                 case ListUtils.ViewType.IN_PROGRESS_IMAGE:
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/GenericViewHolder.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/GenericViewHolder.java
+index 189669a136..bc92cfa0a5 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/GenericViewHolder.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/GenericViewHolder.java
+@@ -21,6 +21,7 @@ import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.home.list.ListItem;
+ import org.chromium.chrome.browser.download.home.list.UiUtils;
+ import org.chromium.chrome.browser.download.internal.R;
+@@ -36,6 +37,7 @@ public class GenericViewHolder extends OfflineItemViewHolder {
+     private final TextView mCaption;
+ 
+     private @DrawableRes int mGenericIconId;
++    private boolean mUseAeriStyle;
+ 
+     /** Creates a new {@link GenericViewHolder} instance. */
+     public static GenericViewHolder create(ViewGroup parent) {
+@@ -54,6 +56,10 @@ public class GenericViewHolder extends OfflineItemViewHolder {
+         mThumbnail.setForegroundScaleTypeCompat(ImageView.ScaleType.CENTER);
+     }
+ 
++    public void enableAeriStyle() {
++        mUseAeriStyle = true;
++    }
++
+     // OfflineItemViewHolder implementation.
+     @Override
+     public void bind(PropertyModel properties, ListItem item) {
+@@ -73,6 +79,9 @@ public class GenericViewHolder extends OfflineItemViewHolder {
+                             itemView.getContext(),
+                             iconId,
+                             UiUtils.getIconColorForItem(offlineItem.item));
++            if (mUseAeriStyle && iconId != R.drawable.dangerous_filled_24dp) {
++                drawable.setTint(AeriDownloadStyle.foreground(itemView.getContext()));
++            }
+ 
+             mThumbnail.setUnavailableDrawable(drawable);
+             mThumbnail.setWaitingDrawable(drawable);
+@@ -102,6 +111,10 @@ public class GenericViewHolder extends OfflineItemViewHolder {
+         if (hasThumbnail) {
+             mThumbnail.setBackground(null);
+         } else if (mThumbnail.getBackground() == null) {
++            if (mUseAeriStyle) {
++                mThumbnail.setBackground(AeriDownloadStyle.fileIconBackground(itemView.getContext()));
++                return;
++            }
+             Resources resources = itemView.getResources();
+             Drawable background =
+                     AppCompatResources.getDrawable(
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/InProgressViewHolder.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/InProgressViewHolder.java
+index 9d45ecfceb..6542350f0a 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/InProgressViewHolder.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/holder/InProgressViewHolder.java
+@@ -6,17 +6,21 @@ package org.chromium.chrome.browser.download.home.list.holder;
+ 
+ import android.view.View;
+ import android.widget.ImageButton;
++import android.widget.ProgressBar;
+ import android.widget.TextView;
+ 
+ import androidx.annotation.CallSuper;
+ 
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriDownloadStyle;
+ import org.chromium.chrome.browser.download.home.list.ListItem;
+ import org.chromium.chrome.browser.download.home.list.ListProperties;
+ import org.chromium.chrome.browser.download.home.list.UiUtils;
+ import org.chromium.chrome.browser.download.home.list.view.CircularProgressView;
+ import org.chromium.chrome.browser.download.internal.R;
+ import org.chromium.components.offline_items_collection.OfflineItem;
++import org.chromium.components.offline_items_collection.ContentId;
+ import org.chromium.components.offline_items_collection.OfflineItemState;
+ import org.chromium.ui.modelutil.PropertyModel;
+ 
+@@ -31,6 +35,8 @@ public abstract class InProgressViewHolder extends ListItemViewHolder {
+     private final TextView mCaption;
+     private final CircularProgressView mActionButton;
+     private final ImageButton mCancelButton;
++    private @Nullable ProgressBar mAeriTrack;
++    private @Nullable ContentId mTrackId;
+ 
+     /** Constructor. */
+     public InProgressViewHolder(View view, boolean constrainCaption) {
+@@ -42,11 +48,37 @@ public abstract class InProgressViewHolder extends ListItemViewHolder {
+         mCancelButton = view.findViewById(R.id.cancel_button);
+     }
+ 
++    public void enableAeriStyle() {
++        mAeriTrack = itemView.findViewById(R.id.aeri_download_progress_track);
++        if (mAeriTrack != null) {
++            AeriDownloadStyle.progress(mAeriTrack);
++            mActionButton.hideProgressRing();
++        }
++        AeriDownloadStyle.action(mActionButton, true);
++        AeriDownloadStyle.action(mCancelButton, false);
++    }
++
++    private void updateAeriProgress(OfflineItem item) {
++        var track = mAeriTrack;
++        if (track == null) return;
++        var progress = item.progress;
++        boolean known = progress != null && !progress.isIndeterminate();
++        boolean running = item.state == OfflineItemState.IN_PROGRESS;
++        track.setVisibility(known || running ? View.VISIBLE : View.GONE);
++        track.setIndeterminate(running && !known);
++        if (known && progress != null) {
++            boolean animate = item.id != null && item.id.equals(mTrackId);
++            track.setProgress(Math.max(0, Math.min(progress.getPercentage(), 100)), animate);
++        }
++        mTrackId = item.id;
++    }
++
+     // ListItemViewHolder implementation.
+     @Override
+     @CallSuper
+     public void bind(PropertyModel properties, ListItem item) {
+         OfflineItem offlineItem = ((ListItem.OfflineItemListItem) item).item;
++        updateAeriProgress(offlineItem);
+ 
+         mCaption.setText(UiUtils.generateInProgressCaption(offlineItem, mConstrainCaption));
+         UiUtils.setProgressForOfflineItem(mActionButton, offlineItem);
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/view/CircularProgressView.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/view/CircularProgressView.java
+index 406ccafc40..41938302a7 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/view/CircularProgressView.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/view/CircularProgressView.java
+@@ -75,6 +75,7 @@ public class CircularProgressView extends ChromeImageButton {
+     private final @Nullable Drawable mScanningButtonSrc;
+ 
+     private final ForegroundDrawableCompat mForegroundHelper;
++    private boolean mShowProgressRing = true;
+ 
+     /**
+      * Creates an instance of a {@link CircularProgressView}.
+@@ -126,6 +127,7 @@ public class CircularProgressView extends ChromeImageButton {
+      * @param progress The progress value (0 to 100 or {@link #INDETERMINATE}) to show.
+      */
+     public void setProgress(int progress) {
++        if (!mShowProgressRing) return;
+         if (progress == INDETERMINATE) {
+             mForegroundHelper.setDrawable(mIndeterminateProgress);
+         } else {
+@@ -137,6 +139,12 @@ public class CircularProgressView extends ChromeImageButton {
+         }
+     }
+ 
++    /** Uses the row's separate progress track while retaining pause and resume controls. */
++    public void hideProgressRing() {
++        mShowProgressRing = false;
++        mForegroundHelper.setDrawable(null);
++    }
++
+     /**
+      * The state this {@link CircularProgressView} should show.  This can be one of the three
+      * UiStates defined above.  This will determine what the action drawable is in the view.
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/storage/StorageCoordinator.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/storage/StorageCoordinator.java
+index 1a18ee45e4..c03a138ffe 100644
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/storage/StorageCoordinator.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/storage/StorageCoordinator.java
+@@ -33,7 +33,7 @@ public class StorageCoordinator {
+     }
+ 
+     /** @return The {@link View} to be shown that contains the storage information. */
+-    public View getView() {
++    public TextView getView() {
+         return mView;
+     }
+ 
+diff --git a/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerView.java b/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerView.java
+index e428a5b72b..07091c55e3 100644
+--- a/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerView.java
++++ b/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerView.java
+@@ -124,6 +124,10 @@ public class MessageBannerView extends RelativeLayout {
+                         : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+     }
+ 
++    void applyBannerStyle(MessageBannerProperties.BannerStyle style) {
++        style.apply(mMessageBanner, mTitle, mDescription, mPrimaryButton, mCloseButton);
++    }
++
+     void setTitle(String title) {
+         mTitle.setVisibility(TextUtils.isEmpty(title) ? GONE : VISIBLE);
+         mTitle.setText(title);
+diff --git a/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerViewBinder.java b/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerViewBinder.java
+index 1bbe7047b0..7759196271 100644
+--- a/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerViewBinder.java
++++ b/components/messages/android/internal/java/src/org/chromium/components/messages/MessageBannerViewBinder.java
+@@ -53,7 +53,10 @@ import org.chromium.ui.modelutil.PropertyModel;
+ public class MessageBannerViewBinder {
+     @SuppressLint("ClickableViewAccessibility")
+     public static void bind(PropertyModel model, MessageBannerView view, PropertyKey propertyKey) {
+-        if (propertyKey == PRIMARY_WIDGET_APPEARANCE) {
++        if (propertyKey == MessageBannerProperties.BANNER_STYLE) {
++            var style = model.get(MessageBannerProperties.BANNER_STYLE);
++            if (style != null) view.applyBannerStyle(style);
++        } else if (propertyKey == PRIMARY_WIDGET_APPEARANCE) {
+             view.setPrimaryWidgetAppearance(model.get(PRIMARY_WIDGET_APPEARANCE));
+         } else if (propertyKey == PRIMARY_BUTTON_TEXT) {
+             view.setPrimaryButtonText(model.get(PRIMARY_BUTTON_TEXT));
+diff --git a/components/messages/android/java/src/org/chromium/components/messages/MessageBannerProperties.java b/components/messages/android/java/src/org/chromium/components/messages/MessageBannerProperties.java
+index 157c3c5fc6..56d0d71c5a 100644
+--- a/components/messages/android/java/src/org/chromium/components/messages/MessageBannerProperties.java
++++ b/components/messages/android/java/src/org/chromium/components/messages/MessageBannerProperties.java
+@@ -6,7 +6,10 @@ package org.chromium.components.messages;
+ 
+ import android.graphics.Color;
+ import android.graphics.drawable.Drawable;
++import android.view.View;
+ import android.view.View.OnClickListener;
++import android.widget.ImageView;
++import android.widget.TextView;
+ 
+ import androidx.annotation.ColorInt;
+ 
+@@ -27,6 +30,14 @@ import java.util.function.Supplier;
+ /** Properties of message banner. */
+ @NullMarked
+ public class MessageBannerProperties {
++    /** Optional presentation for the banner's content. Dismissal and actions stay in the model. */
++    public interface BannerStyle {
++        void apply(View surface, TextView title, TextView description, TextView action, ImageView close);
++    }
++
++    public static final WritableObjectPropertyKey<BannerStyle> BANNER_STYLE =
++            new WritableObjectPropertyKey<>();
++
+     /** A Color value indicating that the "natural" colors from the image should be used. */
+     public static final @ColorInt int TINT_NONE = Color.TRANSPARENT;
+ 
+@@ -214,6 +225,7 @@ public class MessageBannerProperties {
+                 ELEVATION,
+                 CLOSE_BUTTON_CLICK_LISTENER,
+                 ENABLE_CLOSE_BUTTON,
++                BANNER_STYLE,
+                 IS_WITHIN_TAP_PROTECTION_PERIOD_SUPPLIER
+             };
+ 

@@ -1,0 +1,13 @@
+diff --git a/components/browser_ui/site_settings/android/website_preference_bridge.cc b/components/browser_ui/site_settings/android/website_preference_bridge.cc
+index bebb1bc441..83ace0aa77 100644
+--- a/components/browser_ui/site_settings/android/website_preference_bridge.cc
++++ b/components/browser_ui/site_settings/android/website_preference_bridge.cc
+@@ -1194,7 +1194,7 @@ static bool JNI_WebsitePreferenceBridge_IsContentSettingGlobal(
+     const JavaRef<jobject>& jsecondary_url) {
+   content_settings::SettingInfo setting_info;
+   GetHostContentSettingsMap(jbrowser_context_handle)
+-      ->GetContentSetting(
++      ->GetWebsiteSetting(
+           url::GURLAndroid::ToNativeGURL(env, jprimary_url),
+           url::GURLAndroid::ToNativeGURL(env, jsecondary_url),
+           static_cast<ContentSettingsType>(content_settings_type),

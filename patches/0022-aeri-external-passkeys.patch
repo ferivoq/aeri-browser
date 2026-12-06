@@ -1,0 +1,55 @@
+diff --git a/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java b/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
+index a53892e5620..60d676969fc 100644
+--- a/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
++++ b/chrome/browser/webauthn/android/java/src/org/chromium/chrome/browser/webauthn/ChromeAuthenticatorFactory.java
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ package org.chromium.chrome.browser.webauthn;
+ 
++import android.os.Build;
++
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.autofill.AndroidAutofillAvailabilityStatus;
+ import org.chromium.chrome.browser.autofill.AutofillClientProviderUtils;
+@@ -29,7 +31,12 @@ public class ChromeAuthenticatorFactory extends AuthenticatorFactory {
+                         .orElse(AndroidAutofillAvailabilityStatus.SETTING_TURNED_OFF);
+         WebauthnModeProvider.getInstance()
+                 .setGlobalWebauthnMode(
+-                        autofillStatus == AndroidAutofillAvailabilityStatus.AVAILABLE
++                        // Aeri follows Android's selected credential providers. Passkeys must
++                        // not depend on opting in to Chromium's separate password-autofill UI.
++                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
++                                        && autofillStatus
++                                                != AndroidAutofillAvailabilityStatus.NOT_ALLOWED_BY_POLICY)
++                                        || autofillStatus == AndroidAutofillAvailabilityStatus.AVAILABLE
+                                 ? WebauthnMode.CHROME_3PP_ENABLED
+                                 : WebauthnMode.CHROME);
+     }
+diff --git a/components/webauthn/android/java/src/org/chromium/components/webauthn/cred_man/CredManSupportProvider.java b/components/webauthn/android/java/src/org/chromium/components/webauthn/cred_man/CredManSupportProvider.java
+index 7c34e180e73..20aff5bc65d 100644
+--- a/components/webauthn/android/java/src/org/chromium/components/webauthn/cred_man/CredManSupportProvider.java
++++ b/components/webauthn/android/java/src/org/chromium/components/webauthn/cred_man/CredManSupportProvider.java
+@@ -66,7 +66,12 @@ public class CredManSupportProvider {
+             log(TAG, "Disabled because of Android version.");
+             return sCredManSupport;
+         }
+-        if (notSkippedBecauseInTests() && hasOldGmsVersion()) {
++        boolean isChrome3pPwmMode =
++                WebauthnModeProvider.getInstance().getGlobalWebauthnMode()
++                        == WebauthnMode.CHROME_3PP_ENABLED;
++        // Android's credential providers do not require Google's FIDO2 service. Keep the
++        // GMS-version gate only for the legacy path that runs that service in parallel.
++        if (!isChrome3pPwmMode && notSkippedBecauseInTests() && hasOldGmsVersion()) {
+             sCredManSupport = CredManSupport.DISABLED;
+             log(TAG, "Disabled because of old GMS version.");
+             return sCredManSupport;
+@@ -88,9 +93,6 @@ public class CredManSupportProvider {
+                 sOverrideForcesGpm != TriState.NOT_SET
+                         ? sOverrideForcesGpm == TriState.TRUE
+                         : customUiRecommended;
+-        boolean isChrome3pPwmMode =
+-                WebauthnModeProvider.getInstance().getGlobalWebauthnMode()
+-                        == WebauthnMode.CHROME_3PP_ENABLED;
+         // In CHROME_3PP_ENABLED mode Chrome does not use FIDO2 APIs parallel with CredMan. This
+         // is because Chrome's Password Manager capabilities are disabled.
+         sCredManSupport =

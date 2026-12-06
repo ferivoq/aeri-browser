@@ -1,0 +1,36 @@
+---
+import Icon from './Icon.astro';
+import AppearanceMenu from './AppearanceMenu.astro';
+
+interface Props {
+  page: 'home' | 'releases';
+}
+
+const { page } = Astro.props;
+const home = page === 'home' ? '' : 'index.html';
+const links = [
+  { label: 'Download', icon: 'download', href: home + '#download' },
+  { label: 'Screenshots', short: 'Screens', icon: 'tabs', href: home + '#screenshots' },
+  { label: 'Features', icon: 'settings', href: home + '#features' },
+  { label: 'Project', icon: 'branch', href: home + '#github' },
+  { label: 'FAQ', icon: 'help', href: home + '#faq' },
+  { label: 'Release notes', short: 'Releases', icon: 'history', href: page === 'releases' ? '#main' : 'releases.html' },
+];
+---
+
+<header class="header">
+  <a class="brand" href="index.html" aria-label="Aeri home">
+    <img src="assets/aeri.svg" width="40" height="40" alt="" />
+    <span>Aeri</span>
+  </a>
+  <nav aria-label="Main navigation">
+    {links.map(({ label, short, href, icon }) => (
+      <a href={href} aria-current={href === '#main' ? 'page' : undefined}>
+        <Icon name={icon} />
+        <span class={short ? 'nav-full' : undefined}>{label}</span>
+        {short && <span class="nav-short">{short}</span>}
+      </a>
+    ))}
+  </nav>
+  <AppearanceMenu />
+</header>

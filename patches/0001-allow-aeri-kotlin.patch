@@ -1,0 +1,11 @@
+diff --git a/build/config/android/internal_rules.gni b/build/config/android/internal_rules.gni
+--- a/build/config/android/internal_rules.gni
++++ b/build/config/android/internal_rules.gni
+@@ -4024,6 +4024,7 @@
+         _kt_allowlist = [
+           "*/AsyncTabParamsManagerImpl.kt",
+           "//third_party/androidx/*",
++          "//chrome/browser/aeri/android/java/src/org/chromium/chrome/browser/aeri/*",
+           "//chrome/browser/ui/android/bricks/internal/*",
+           "//android_webview/javatests/*",
+           "//third_party/jni_zero/test/*",

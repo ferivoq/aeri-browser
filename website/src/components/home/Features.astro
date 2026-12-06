@@ -1,0 +1,48 @@
+---
+import FeatureRow from './FeatureRow.astro';
+---
+<section class="features" id="features" aria-labelledby="features-title">
+  <div class="section-title"><h2 id="features-title">Features</h2></div>
+  <div class="feature-groups">
+    <section class="feature-group" data-enter aria-labelledby="feature-group-0">
+      <h3 id="feature-group-0">Browsing</h3>
+      <div class="settings-rows">
+        <FeatureRow id="feature-0-0" icon="tabs" title="Bottom bar">
+          Choose a classic or floating bar. As you scroll, the bar can stay in place, shrink to the address or hide. Swipe across it to switch tabs.
+        </FeatureRow>
+        <FeatureRow id="feature-0-1" icon="bookmark" title="Bookmarks">
+          Swipe to open your bookmarks. Group saved pages into spaces and folders.
+        </FeatureRow>
+        <FeatureRow id="feature-0-2" icon="reader" title="Reader mode">
+          Set the font, type size and background colour for articles. <button class="try-setting" data-start-reader hidden type="button">Read this page</button>
+        </FeatureRow>
+        <FeatureRow id="feature-0-3" icon="settings" title="Site appearance">
+          Try a different colour or font on a page. Save the changes just for that site. <button class="try-setting" data-open-appearance hidden type="button">Try site appearance</button>
+        </FeatureRow>
+        <FeatureRow id="feature-0-4" icon="history" title="Read Later">
+          Save a page from Page info. Mark articles as read when you finish. Your Aeri backup includes the list.
+        </FeatureRow>
+      </div>
+    </section>
+    <section class="feature-group" data-enter aria-labelledby="feature-group-1">
+      <h3 id="feature-group-1">Tools &amp; privacy</h3>
+      <div class="settings-rows">
+        <FeatureRow id="feature-1-0" icon="shield" title="Ads & trackers">
+          Use filter lists for ads, trackers and cookie banners. Zap an element temporarily, or save a rule to keep it hidden on that site.
+        </FeatureRow>
+        <FeatureRow id="feature-1-1" icon="bolt" title="Search shortcuts">
+          Type <code>!w red panda</code> to search Wikipedia. Edit the shortcuts or add your own.
+        </FeatureRow>
+        <FeatureRow id="feature-1-2" icon="download" title="Downloads">
+          Pause and resume supported downloads. Choose a default folder or pick a location each time.
+        </FeatureRow>
+        <FeatureRow id="feature-1-3" icon="shield" title="Passkeys">
+          Use a credential provider such as Bitwarden for supported website passkeys. External providers require Android 14 or later.
+        </FeatureRow>
+        <FeatureRow id="feature-1-4" icon="sparkle" title="AI features">
+          Summarize pages or use Search for me with sources. Use on-device AI where supported, or connect an eligible ChatGPT account. Turn either feature off in Settings. <a data-info-sheet="ai" href="releases.html#ai-details">AI compatibility and privacy</a>
+        </FeatureRow>
+      </div>
+    </section>
+  </div>
+</section>

@@ -1,0 +1,189 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/phone/NewTabAnimationLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/phone/NewTabAnimationLayout.java
+index 7cba5ee23b3..fbd24e179ca 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/phone/NewTabAnimationLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/phone/NewTabAnimationLayout.java
+@@ -56,6 +56,8 @@ import org.chromium.chrome.browser.ntp_customization.NtpCustomizationUtils;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabContextMenuData;
+ import org.chromium.chrome.browser.tab.TabId;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.tab.TabLaunchType;
+ import org.chromium.chrome.browser.tab.TabLaunchTypeUtils;
+ import org.chromium.chrome.browser.tab.TabSelectionType;
+@@ -74,7 +76,6 @@ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.TopInsetProvider;
+ import org.chromium.chrome.browser.ui.theme.BrandedColorScheme;
+ import org.chromium.components.browser_ui.widget.animation.CancelAwareAnimatorListener;
+-import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.components.sensitive_content.SensitiveContentClient;
+ import org.chromium.components.sensitive_content.SensitiveContentFeatures;
+ import org.chromium.ui.animation.RunOnNextLayout;
+@@ -356,19 +357,15 @@ public class NewTabAnimationLayout extends Layout {
+ 
+         if (background && oldTab != null) {
+             Context context = getContext();
+-            boolean isRegularNtp =
+-                    (oldTab.getUrl() != null)
+-                            && UrlUtilities.isNtpUrl(oldTab.getUrl())
+-                            && !oldTab.isIncognitoBranded();
+-
+             @Nullable TabContextMenuData data = TabContextMenuData.getForTab(oldTab);
+             int defaultX = Math.round(mAnimationHostView.getWidth() / 2f);
+             int defaultY = Math.round(mAnimationHostView.getHeight() / 2f);
+             @Nullable Point point;
+             @Px int x;
+             @Px int y;
+-            if (isRegularNtp) {
+-                point = assumeNonNull((NewTabPage) oldTab.getNativePage()).getLastTouchPosition();
++            @Nullable NewTabPage ntp = oldTab.getNativePage() instanceof NewTabPage page ? page : null;
++            if (ntp != null) {
++                point = ntp.getLastTouchPosition();
+                 x = point.x != -1 ? point.x : defaultX;
+                 y = point.y != -1 ? point.y : defaultY;
+             } else {
+@@ -383,10 +380,10 @@ public class NewTabAnimationLayout extends Layout {
+             }
+ 
+             NonNullObservableSupplier<Boolean> visibilitySupplier =
+-                    data != null && !isRegularNtp
++                    data != null && ntp == null
+                             ? data.getTabContextMenuVisibilitySupplier()
+                             : mScrimVisibilitySupplier;
+-            tabCreatedInBackground(oldTab, isRegularNtp, x, y, visibilitySupplier);
++            tabCreatedInBackground(oldTab, ntp != null, x, y, visibilitySupplier);
+         } else {
+             assumeNonNull(newTab);
+             mTopPadding = getTopInsetIfNeeded(newTab);
+@@ -722,6 +719,20 @@ public class NewTabAnimationLayout extends Layout {
+ 
+         @ColorInt
+         int backgroundColor = NewTabAnimationUtils.getBackgroundColor(context, newIsIncognito);
++        int launchType = newTab.getLaunchType();
++        if (BottomBarConfigUtils.isAeriToolbarEnabled(context)
++                && (launchType == TabLaunchType.FROM_LINK
++                        || TabLaunchTypeUtils.isLongpressForegroundLaunch(launchType))) {
++            // A rounded page slides in using Aeri's surface, then hands off to the live tab.
++            initialRect.set(finalRect);
++            int inset = ViewUtils.dpToPx(context, 14);
++            initialRect.inset(inset, inset);
++            initialRect.offset((isRtl ? -1 : 1) * finalRect.width(), 0);
++            Arrays.fill(startRadii, ViewUtils.dpToPx(context, 24));
++            Arrays.fill(endRadii, 0);
++            backgroundColor = AeriPopupStyle.surface(context);
++        }
++
+ 
+         NewForegroundTabAnimationHostView.Listener listener =
+                 new NewForegroundTabAnimationHostView.Listener() {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
+index 98d113cea8a..3cb5d210893 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java
+@@ -31,6 +31,10 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.ChromeTabbedActivity;
++import org.chromium.chrome.browser.aeri.AeriAiTabs;
++import org.chromium.chrome.browser.aeri.AeriInternalPages;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.app.download.home.DownloadPage;
+ import org.chromium.chrome.browser.back_press.BackPressManager;
+ import org.chromium.chrome.browser.bookmarks.BookmarkManagerOpenerImpl;
+@@ -76,6 +80,7 @@ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeController;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeControllerFactory;
+ import org.chromium.chrome.browser.ui.edge_to_edge.TopInsetProvider;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
++import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.native_page.NativePage;
+ import org.chromium.chrome.browser.ui.native_page.NativePage.NativePageType;
+ import org.chromium.chrome.browser.ui.native_page.NativePageHost;
+@@ -512,6 +517,26 @@ public class NativePageFactory {
+         if (url == null) return null;
+ 
+         GURL gurl = new GURL(url);
++        if (mActivity instanceof ChromeTabbedActivity activity
++                && BottomBarConfigUtils.isAeriToolbarEnabled(activity)) {
++            var destination = AeriInternalPages.destination(gurl);
++            if (destination != null) {
++                if (candidatePage instanceof AeriInternalPages.Page
++                        && url.equals(candidatePage.getUrl())) {
++                    return candidatePage;
++                }
++                return new AeriInternalPages.Page(
++                        new TabShim(
++                                tab,
++                                mBrowserControlsManager,
++                                mTabModelSelector,
++                                mEdgeToEdgeControllerSupplier),
++                        gurl,
++                        destination,
++                        isIncognito,
++                        () -> activity.openAeriInternalPage(tab, destination));
++            }
++        }
+         if (isChromePageUrlOverridden(gurl, isIncognito)) {
+             RecordUserAction.record("ChromeSchemePage.OverrideTriggered");
+             return null;
+@@ -562,6 +587,18 @@ public class NativePageFactory {
+             case NativePageType.SETTINGS:
+                 page = getBuilder().buildSettingsPage(tab, url);
+                 break;
++            case NativePageType.AERI_AI:
++                if (!AeriPopupStyle.enabled(mActivity)) return null;
++                page =
++                        AeriAiTabs.createPage(
++                                new TabShim(
++                                        tab,
++                                        mBrowserControlsManager,
++                                        mTabModelSelector,
++                                        mEdgeToEdgeControllerSupplier),
++                                tab,
++                                url);
++                break;
+             default:
+                 assert false;
+                 return null;
+diff --git a/chrome/browser/ui/android/native_page/java/src/org/chromium/chrome/browser/ui/native_page/NativePage.java b/chrome/browser/ui/android/native_page/java/src/org/chromium/chrome/browser/ui/native_page/NativePage.java
+index 80cdc3f68a7..d5b9203259e 100644
+--- a/chrome/browser/ui/android/native_page/java/src/org/chromium/chrome/browser/ui/native_page/NativePage.java
++++ b/chrome/browser/ui/android/native_page/java/src/org/chromium/chrome/browser/ui/native_page/NativePage.java
+@@ -26,6 +26,7 @@ import java.lang.annotation.RetentionPolicy;
+ /** An interface for pages that will be using Android views instead of html/rendered Web content. */
+ @NullMarked
+ public interface NativePage {
++    String AERI_AI_HOST = "aeri-ai";
+ 
+     /** An interface to trigger the native page's smooth transition. */
+     interface SmoothTransitionDelegate {
+@@ -231,6 +232,7 @@ public interface NativePage {
+         NativePageType.PDF,
+         NativePageType.BRICKS,
+         NativePageType.SETTINGS,
++        NativePageType.AERI_AI,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     @interface NativePageType {
+@@ -246,6 +248,7 @@ public interface NativePage {
+         int PDF = 9;
+         int BRICKS = 10;
+         int SETTINGS = 11;
++        int AERI_AI = 12;
+     }
+ 
+     /**
+@@ -321,6 +324,13 @@ public interface NativePage {
+ 
+         String host = url.getHost();
+ 
++        if (AERI_AI_HOST.equals(host) && "chrome-native".equals(url.getScheme())) {
++            if (isIncognito) return NativePageType.NONE;
++            return candidatePage != null && url.getSpec().equals(candidatePage.getUrl())
++                    ? NativePageType.CANDIDATE
++                    : NativePageType.AERI_AI;
++        }
++
+         if (candidatePage != null && candidatePage.getHost().equals(host)) {
+             return NativePageType.CANDIDATE;
+         }

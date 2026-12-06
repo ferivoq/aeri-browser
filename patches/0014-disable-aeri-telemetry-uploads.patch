@@ -1,0 +1,231 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
+index 89fbf3eaa9d..d9201541ae9 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/crash/ChromeMinidumpUploaderDelegate.java
+@@ -78,7 +78,8 @@ public class ChromeMinidumpUploaderDelegate implements MinidumpUploaderDelegate
+ 
+             @Override
+             public boolean isUploadEnabledForTests() {
+-                return mPermissions.getBoolean(IS_UPLOAD_ENABLED_FOR_TESTS, false);
++                return !mContext.getPackageName().equals("org.aeribrowser.dev")
++                        && mPermissions.getBoolean(IS_UPLOAD_ENABLED_FOR_TESTS, false);
+             }
+         };
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
+index 3b94da2250e..c8c34a55496 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/crash/MinidumpUploadServiceImpl.java
+@@ -87,6 +87,9 @@ public class MinidumpUploadServiceImpl extends SplitCompatIntentService.Impl {
+ 
+     /** Schedules uploading of all pending minidumps, using the JobScheduler API. */
+     public static void scheduleUploadJob() {
++        if (ContextUtils.getApplicationContext().getPackageName().equals("org.aeribrowser.dev")) {
++            return;
++        }
+         CrashReportingPermissionManager permissionManager =
+                 PrivacyPreferencesManagerImpl.getInstance();
+         PersistableBundle permissions = new PersistableBundle();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
+index b3c07d90d74..8b18e406105 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacyPreferencesManagerImpl.java
+@@ -147,10 +147,15 @@ public class PrivacyPreferencesManagerImpl implements PrivacyPreferencesManager
+                 !PrivacyPreferencesManagerImplJni.get().isMetricsReportingDisabledByPolicy());
+     }
+ 
++    private boolean isAeri() {
++        return mContext.getPackageName().equals("org.aeribrowser.dev");
++    }
++
+     @Override
+     public void setUsageAndCrashReporting(boolean enabled) {
+         mPrefs.writeBoolean(
+-                ChromePreferenceKeys.PRIVACY_METRICS_REPORTING_PERMITTED_BY_USER, enabled);
++                ChromePreferenceKeys.PRIVACY_METRICS_REPORTING_PERMITTED_BY_USER,
++                enabled && !isAeri());
+         syncUsageAndCrashReportingPrefs();
+     }
+ 
+@@ -196,18 +201,21 @@ public class PrivacyPreferencesManagerImpl implements PrivacyPreferencesManager
+ 
+     @Override
+     public boolean isUsageAndCrashReportingPermittedByPolicy() {
++        if (isAeri()) return false;
+         return mPrefs.readBoolean(
+                 ChromePreferenceKeys.PRIVACY_METRICS_REPORTING_PERMITTED_BY_POLICY, true);
+     }
+ 
+     @Override
+     public boolean isUsageAndCrashReportingPermittedByUser() {
++        if (isAeri()) return false;
+         return mPrefs.readBoolean(
+                 ChromePreferenceKeys.PRIVACY_METRICS_REPORTING_PERMITTED_BY_USER, false);
+     }
+ 
+     @Override
+     public boolean isUploadEnabledForTests() {
++        if (isAeri()) return false;
+         CommandLine commandLine = CommandLine.getInstance();
+         return commandLine != null && commandLine.hasSwitch(ChromeSwitches.FORCE_CRASH_DUMP_UPLOAD);
+     }
+@@ -220,13 +228,15 @@ public class PrivacyPreferencesManagerImpl implements PrivacyPreferencesManager
+ 
+     @Override
+     public boolean isMetricsReportingEnabled() {
++        if (isAeri()) return false;
+         return PrivacyPreferencesManagerImplJni.get().isMetricsReportingEnabled();
+     }
+ 
+     @Override
+     public void setMetricsReportingEnabled(boolean enabled) {
+-        PrivacyPreferencesManagerImplJni.get().setMetricsReportingEnabled(enabled);
+-        getCrashUploadPermittedSupplier().set(enabled);
++        final boolean permitted = enabled && !isAeri();
++        PrivacyPreferencesManagerImplJni.get().setMetricsReportingEnabled(permitted);
++        getCrashUploadPermittedSupplier().set(permitted);
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+index 1a08bb9d971..d3faa663b22 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/sync/settings/GoogleServicesSettings.java
+@@ -133,7 +133,8 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+         mUsageAndCrashReporting.setOnPreferenceChangeListener(this);
+         mUsageAndCrashReporting.setManagedPreferenceDelegate(mManagedPreferenceDelegate);
+         // TODO(b/483043192): Add UI for new Metrics Consent settings.
+-        if (mPrivacyPrefManager.shouldUseMetricsChoiceRestructure()) {
++        boolean isAeri = requireContext().getPackageName().equals("org.aeribrowser.dev");
++        if (mPrivacyPrefManager.shouldUseMetricsChoiceRestructure() || isAeri) {
+             mUsageAndCrashReporting.setVisible(false);
+         }
+ 
+@@ -141,6 +142,7 @@ public class GoogleServicesSettings extends ChromeBaseSettingsFragment
+                 (ChromeSwitchPreference) findPreference(PREF_URL_KEYED_ANONYMIZED_DATA);
+         mUrlKeyedAnonymizedData.setOnPreferenceChangeListener(this);
+         mUrlKeyedAnonymizedData.setManagedPreferenceDelegate(mManagedPreferenceDelegate);
++        if (isAeri) mUrlKeyedAnonymizedData.setVisible(false);
+ 
+         mContextualSearch = findPreference(PREF_CONTEXTUAL_SEARCH);
+         if (!shouldShowContextualSearch()) {
+diff --git a/chrome/browser/chrome_browser_main_android.cc b/chrome/browser/chrome_browser_main_android.cc
+index 9562d936cb6..c183c4d9208 100644
+--- a/chrome/browser/chrome_browser_main_android.cc
++++ b/chrome/browser/chrome_browser_main_android.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <memory>
+ 
++#include "base/android/apk_info.h"
+ #include "base/android/application_status_listener.h"
+ #include "base/android/jni_android.h"
+ #include "base/android/scudo_features.h"
+@@ -122,7 +123,9 @@ void ChromeBrowserMainPartsAndroid::PostBrowserStart() {
+   // Statsd (Westworld) as atoms.
+   // TODO: crbug.com/512252292 - Add link to the readme doc for more background
+   // and context after it's created.
+-  chrome::android::westworld::AndroidAtomsLogger::Initialize();
++  if (base::android::apk_info::package_name() != "org.aeribrowser.dev") {
++    chrome::android::westworld::AndroidAtomsLogger::Initialize();
++  }
+ 
+   base::ThreadPool::PostDelayedTask(
+       FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+diff --git a/chrome/browser/domain_reliability/service_factory.cc b/chrome/browser/domain_reliability/service_factory.cc
+index e3f85943ed5..8d886bd96cd 100644
+--- a/chrome/browser/domain_reliability/service_factory.cc
++++ b/chrome/browser/domain_reliability/service_factory.cc
+@@ -6,8 +6,13 @@
+ 
+ #include "base/command_line.h"
+ #include "base/metrics/field_trial.h"
++#include "build/build_config.h"
+ #include "chrome/common/chrome_switches.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/apk_info.h"
++#endif
++
+ namespace domain_reliability {
+ 
+ namespace {
+@@ -24,6 +29,11 @@ const char kFieldTrialValueEnable[] = "enable";
+ const char kUploadReporterString[] = "chrome";
+ 
+ bool ShouldCreateService(const DomainReliabilityServiceDelegate* delegate) {
++#if BUILDFLAG(IS_ANDROID)
++  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++    return false;
++  }
++#endif
+   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+   if (command_line->HasSwitch(switches::kDisableDomainReliability))
+     return false;
+diff --git a/chrome/browser/metrics/chrome_metrics_service_accessor.cc b/chrome/browser/metrics/chrome_metrics_service_accessor.cc
+index 6c593acccf8..950fbd5f58b 100644
+--- a/chrome/browser/metrics/chrome_metrics_service_accessor.cc
++++ b/chrome/browser/metrics/chrome_metrics_service_accessor.cc
+@@ -7,11 +7,16 @@
+ #include <string_view>
+ 
+ #include "chrome/browser/browser_process.h"
++#include "build/build_config.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/metrics/metrics_service.h"
+ #include "components/prefs/pref_service.h"
+ #include "content/public/browser/browser_thread.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/apk_info.h"
++#endif
++
+ namespace {
+ 
+ const bool* g_metrics_consent_for_testing = nullptr;
+@@ -35,6 +40,11 @@ bool ChromeMetricsServiceAccessor::IsMetricsAndCrashReportingEnabled() {
+ // static
+ bool ChromeMetricsServiceAccessor::IsMetricsAndCrashReportingEnabled(
+     PrefService* local_state) {
++#if BUILDFLAG(IS_ANDROID)
++  if (base::android::apk_info::package_name() == "org.aeribrowser.dev") {
++    return false;
++  }
++#endif
+   if (g_metrics_consent_for_testing)
+     return *g_metrics_consent_for_testing;
+ 
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index 31b1f2b2b06..474f01a6660 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -32,6 +32,10 @@
+ #include "base/task/thread_pool.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/apk_info.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+@@ -1475,11 +1479,16 @@ void ProfileNetworkContextService::ConfigureNetworkContextParamsInternal(
+ 
+   proxy_config_monitor_->AddToNetworkContextParams(network_context_params);
+ 
+-  network_context_params->enable_certificate_reporting = true;
++  bool send_certificate_reports = true;
++#if BUILDFLAG(IS_ANDROID)
++  send_certificate_reports =
++      base::android::apk_info::package_name() != "org.aeribrowser.dev";
++#endif
++  network_context_params->enable_certificate_reporting = send_certificate_reports;
+ 
+   SCTReportingService* sct_reporting_service =
+       SCTReportingServiceFactory::GetForBrowserContext(profile_);
+-  if (sct_reporting_service) {
++  if (send_certificate_reports && sct_reporting_service) {
+     network_context_params->sct_auditing_mode =
+         sct_reporting_service->GetReportingMode();
+   } else {

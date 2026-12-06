@@ -1,0 +1,10 @@
+---
+interface Props {
+  question: string;
+}
+const { question } = Astro.props;
+---
+<details name="aeri-faq">
+  <summary>{question}</summary>
+  <p><slot /></p>
+</details>

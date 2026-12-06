@@ -1,0 +1,11 @@
+# Publishing an ARM64 release
+
+1. Set the Aeri version and increment the Android version code in `build/release.version`. The app version and the pinned Chromium engine version are independent. Record the engine version and user-visible changes in `release-notes/v<VERSION>.md`.
+2. Build the public ARM64 package from the release source using the release-build instructions in [BUILDING.md](BUILDING.md). Use the offline release keystore for distribution. Keep the keystore and recovery material outside this checkout.
+3. Check the package, version, native architecture and signing certificate with `tools/publish-release <VERSION> <path-to-Aeri-VERSION-arm64.apk>`. Android SDK build-tools must be on PATH. The verification command does not upload anything. Smoke-test the signed package on Android.
+4. Commit and push the reviewed source and notes. Tag that commit `v<VERSION>` and push the tag. From a clean checkout of that commit, run the verification command with `--draft`. It checks that GitHub has the same tagged commit, then attaches the signed APK and notes to a new draft. Compare the draft asset’s size and SHA-256 with the verified local file before clicking **Publish release**. Choose **Latest** for a stable release.
+5. In Actions, check **Release website**. It reads the latest stable release from GitHub, validates the matching APK asset, and builds the Astro homepage and release notes together. A prerelease does not replace the stable download. Release edits also refresh the site. A failed build leaves the last deployment available.
+
+The workflow builds privately without deploying. Once the repository is public, select **GitHub Actions** as the Pages build source and run the website workflow from `main` to deploy. If the `github-pages` environment restricts deployment branches and tags, allow `main` and the release tag pattern `v*`. A release event runs against its tag, even though the workflow builds the website from the current default branch. [GitHub release events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)
+
+When a future workflow publishes a release using its automatic `GITHUB_TOKEN`, call the reusable website workflow downstream or invoke `workflow_dispatch` explicitly. GitHub suppresses the follow-on release event for that token.
