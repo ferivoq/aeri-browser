@@ -68,6 +68,12 @@ async function checkPagesBuild(base) {
       });
       assert.ok(html.includes(`src="${base}/assets/obtainium/badge.png"`));
       assert.ok(html.includes('alt="Get it on Obtainium"'));
+      const fdroidLink = html.match(/href="(https:\/\/fdroid\.link\/#[^\"]+)"/)?.[1];
+      assert.ok(fdroidLink, 'Expected an F-Droid repository installation button');
+      const fdroidIdentity = JSON.parse(await readFile(join(root, '../fdroid/repository.json'), 'utf8'));
+      const fdroidParams = new URLSearchParams(new URL(fdroidLink.replaceAll('&amp;', '&')).hash.slice(1));
+      assert.equal(fdroidParams.get('repo'), fdroidIdentity.url);
+      assert.equal(fdroidParams.get('fingerprint'), fdroidIdentity.fingerprint);
       for (const [, url] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
         assert.ok(url.startsWith(base + '/'), `Unexpected URL outside Pages base: ${url}`);
       }
@@ -92,6 +98,8 @@ async function checkPagesBuild(base) {
       }
     }
     assert.ok(notes.includes('Smoother tab navigation.'));
+    assert.ok(notes.includes('id="fdroid"'));
+    assert.ok(notes.includes(`src="${base}/assets/fdroid-qr.svg"`));
     const robots = await readFile(join(out, 'robots.txt'), 'utf8');
     assert.ok(robots.includes('User-agent: *\nAllow: /'));
     assert.ok(robots.includes(`Sitemap: ${website}sitemap.xml`));

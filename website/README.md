@@ -24,6 +24,8 @@ Use `AERI_RELEASE_TAG=v1.2.3` for a specific release. A named pre-release is lab
 
 The homepage and release page also offer the official Obtainium badge. `ObtainiumButton.astro` uses the same configured GitHub repository as the release lookup and imports the public `org.aeribrowser` package into Obtainium. Its HTTPS redirect opens Obtainium when available and offers installation help otherwise. The badge is served locally, with its source and license in `public/THIRD_PARTY_NOTICES.txt`.
 
+`FdroidButton.astro` links to Aeri's own fingerprint-pinned F-Droid repository. The release page includes its QR code and manual installation details. The production workflow generates the signed feed into `dist/fdroid/repo/` after the Astro build, using the same stable release metadata. Keep site and feed in one deployment artifact. See [the repository guide](../docs/FDROID.md) for signing, verification, and hosting limits.
+
 ## Screenshot provenance
 
 The December 2026 gallery uses screenshots from a physical Android phone running Aeri. The hero shows the same page at the same scroll position with each bottom bar style.

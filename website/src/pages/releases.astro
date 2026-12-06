@@ -3,6 +3,8 @@ import { homeUrl } from '../data/paths';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/Icon.astro';
 import ObtainiumButton from '../components/ObtainiumButton.astro';
+import FdroidButton from '../components/FdroidButton.astro';
+import { fdroid } from '../data/fdroid';
 import { device, release, repositoryUrl, releasesConfigured } from '../data/release';
 import '../styles/releases.css';
 ---
@@ -29,6 +31,7 @@ import '../styles/releases.css';
             <Icon name="download" />Download APK
           </a>
           <ObtainiumButton />
+          <FdroidButton />
         </div>
         <p><a href={release.release_url}>View release on GitHub</a></p>
       </div>
@@ -56,6 +59,23 @@ import '../styles/releases.css';
       <li>If Android asks for permission, allow your browser or file manager to install the app.</li>
       <li>Tap Install. On your first launch, choose your search engine, language and appearance.</li>
     </ol>
+  </section>
+  <section class="build-section" id="fdroid" aria-labelledby="fdroid-title">
+    <h2 id="fdroid-title">Install with F-Droid</h2>
+    <div class="fdroid-setup">
+      <div>
+        <p>Add Aeri’s repository once to get stable updates in F-Droid. It provides the same signed ARM64 APK as GitHub Releases.</p>
+        <FdroidButton />
+        <p>Need the client? <a href="https://f-droid.org/">Get F-Droid</a>, then scan this code or add the repository in its settings.</p>
+      </div>
+      <img class="fdroid-qr" src={`${import.meta.env.BASE_URL}assets/fdroid-qr.svg`}
+        width="180" height="180" loading="lazy" alt="QR code to add Aeri’s F-Droid repository with its signing fingerprint" />
+      <details class="fdroid-details">
+        <summary>Repository address and fingerprint</summary>
+        <p><a href={fdroid.repositoryLink}>{fdroid.url}</a></p>
+        <p><code>{fdroid.fingerprint}</code></p>
+      </details>
+    </div>
   </section>
   {release && <section class="build-section" aria-labelledby="checksum">
     <h2 id="checksum">Verify the download</h2>

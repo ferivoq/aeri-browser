@@ -60,6 +60,13 @@
 .build-summary { grid-area: summary; min-width: 0; }
 .build-summary > p:first-child { margin: 0 0 1.1rem; }
 .build-summary .download-deadline { margin: .6rem 0 0; }
+.fdroid-setup { display: flex; flex-wrap: wrap; align-items: start; gap: 20px; min-width: 0; }
+.fdroid-setup > div { flex: 1 1 220px; }
+.fdroid-setup .fdroid-link { margin-block: 14px; }
+.fdroid-qr { flex: none; padding: 8px; border-radius: 16px; background: #fff; }
+.fdroid-details { flex-basis: 100%; min-width: 0; }
+.fdroid-details summary { padding-block: 10px; cursor: pointer; color: var(--muted); }
+.fdroid-details p { padding-block: 6px; overflow-wrap: anywhere; }
 .file-specs {
   grid-area: specs;
   align-self: stretch;

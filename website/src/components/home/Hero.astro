@@ -2,6 +2,7 @@
 import { releasesUrl } from '../../data/paths';
 import Icon from '../Icon.astro';
 import ObtainiumButton from '../ObtainiumButton.astro';
+import FdroidButton from '../FdroidButton.astro';
 import ScreenCapture from './ScreenCapture.astro';
 import { device, release } from '../../data/release';
 
@@ -16,6 +17,7 @@ const frontSize = '(max-width: 680px) clamp(104px, 29.5vw, 152px), clamp(137px, 
         {release ? <>
           <a class="download-link" data-download href={release.download_url} rel="noopener noreferrer"><Icon name="download" />Download APK</a>
           <ObtainiumButton />
+          <FdroidButton />
           <a class="install-help" href={`${releasesUrl}#install`} data-info-sheet="install">How to install</a>
         </> : <a class="download-link" href={releasesUrl}>Release notes</a>}
       </div>

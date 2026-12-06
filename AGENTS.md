@@ -23,6 +23,7 @@ This file provides repository-wide guidance and browser development instructions
 | [tools/aeri-device-smoke](tools/aeri-device-smoke) | Device navigation and motion checks. |
 | [docs/](docs/) | Build instructions, engine updates, architecture, and releases. |
 | [website/](website/) | Astro website with its own contributor guide. |
+| [fdroid/](fdroid/) | Public repository identity, metadata, pinned indexing dependencies, and publication tests. |
 
 The ignored engine checkout and build outputs live under `.aeri/`. Make durable changes in versioned product files, patches, or tooling so another checkout can reproduce them. A local Chromium edit alone is insufficient to distribute a fix.
 
@@ -80,5 +81,5 @@ tools/chromium build-aeri
 - `build-aeri-release` creates a test-signed `.staging.apk`. `tools/sign-release` verifies and signs the distributable with the established release identity.
 - Keep private keys, passwords, tokens, browser profiles, and personal captures outside version control and public artifacts. Use sanitized examples and keep credentials out of logs.
 - Verify package, version, architecture, signer, and checksum with `tools/publish-release` before publishing. Preserve existing published tags and APKs when preparing a newer release.
-- The checked-in Actions workflows currently deploy the website. Inspect them before describing Android builds as automated. A proposed free-runner Android build still needs an end-to-end trial.
+- The checked-in Actions workflows deploy the website and index existing signed GitHub Release APKs into Aeri's F-Droid repository. They do not build Chromium. See [docs/FDROID.md](docs/FDROID.md). A proposed free-runner Android build still needs an end-to-end trial.
 - Publishing an APK, changing signing identity, rolling the engine, and deploying the website are separate operations. Follow the scope and authorization of the current task.

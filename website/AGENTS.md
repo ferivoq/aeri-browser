@@ -71,3 +71,4 @@ Run `git diff --check` before handing off. Report any browser flows or productio
 - The live site is [aeri.ferencmeszaros.hu](https://aeri.ferencmeszaros.hu/). Pages configuration supplies the deployed base path.
 - Release events dispatch the website workflow on the default branch. This avoids GitHub Pages serving an older artifact when a release shares an already deployed commit.
 - After an authorized deployment, verify the live routes, interactive script, release version, APK link, and checksum. A successful Actions run is one check; the publicly served files also need verification.
+- Preserve the signed F-Droid feed in every production deployment. The workflow indexes the same stable APK as the site after Astro builds. Keep its private signing environment out of public artifacts and retain the identity in `../fdroid/repository.json`; see [../docs/FDROID.md](../docs/FDROID.md).

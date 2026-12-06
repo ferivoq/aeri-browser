@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Build Aeri's signed F-Droid feed from the website's validated stable release."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import requests
+import yaml
+from fdroidserver import common, index
+
+from aeri_release import PACKAGE, ROOT, read_settings, verify
+
+REPOSITORY = "ferivoq/aeri-browser"
+SIZE_LIMIT = 900_000_000
+
+
+def read_release(path):
+    release = json.loads(path.read_text())
+    version = release.get("version", "") if isinstance(release, dict) else ""
+    if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", version):
+        raise ValueError("An official stable release is required for F-Droid.")
+    name = f"Aeri-{version}-arm64.apk"
+    tag = release.get("tag")
+    if tag != f"v{version}" or release.get("prerelease") is not False:
+        raise ValueError("F-Droid only distributes published stable version tags.")
+    if release.get("filename") != name or release.get("download_url") != (
+        f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
+    ):
+        raise ValueError("APK must come from the matching official GitHub Release.")
+    if not re.fullmatch(r"[a-f0-9]{64}", release.get("sha256", "")):
+        raise ValueError("Missing GitHub APK SHA-256 digest.")
+    size = release.get("size_bytes")
+    if type(size) is not int or not 0 < size < SIZE_LIMIT:
+        raise ValueError("Invalid APK size or Pages capacity exceeded.")
+    return release
+
+
+def check_download(apk, release):
+    if apk.stat().st_size != release["size_bytes"]:
+        raise ValueError("Downloaded APK size differs from GitHub Releases.")
+    with apk.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != release["sha256"]:
+        raise ValueError("Downloaded APK checksum differs from GitHub Releases.")
+
+
+def check_rollback(version_code, previous):
+    versions = previous.get("packages", {}).get(PACKAGE, {}).get("versions", {})
+    current = max((v["manifest"]["versionCode"] for v in versions.values()), default=0)
+    if version_code < current:
+        raise ValueError("Refusing to replace F-Droid with an older Android version code.")
+
+
+def verify_index(repo, identity, release, version_code):
+    # fdroidserver requires this for its strict JAR signature verification API.
+    common.config = {"jarsigner": shutil.which("jarsigner")}
+    entry, _, fingerprint = index.get_index_from_jar(
+        str(repo / "entry.jar"), identity["fingerprint"]
+    )
+    raw = (repo / "index-v2.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != entry["index"]["sha256"]:
+        raise ValueError("Signed F-Droid entry does not match the generated index.")
+    data = json.loads(raw)
+    if data["repo"]["address"] != identity["url"]:
+        raise ValueError("Generated repository has the wrong address.")
+    if set(data["packages"]) != {PACKAGE}:
+        raise ValueError("Generated repository contains unexpected apps.")
+    versions = data["packages"][PACKAGE]["versions"]
+    if set(versions) != {release["sha256"]}:
+        raise ValueError("Generated repository must contain exactly the stable release APK.")
+    package = versions[release["sha256"]]
+    if package["manifest"]["versionCode"] != version_code:
+        raise ValueError("Generated repository has the wrong Android version code.")
+    if package["file"]["size"] != release["size_bytes"]:
+        raise ValueError("Generated repository has the wrong APK size.")
+    return fingerprint
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release-json", type=Path, required=True)
+    parser.add_argument("--site", type=Path, required=True, help="Built Astro dist directory")
+    parser.add_argument("--apk", type=Path, help="Use an already downloaded release APK")
+    parser.add_argument("--work-dir", type=Path, default=Path(tempfile.gettempdir()))
+    args = parser.parse_args()
+    release = read_release(args.release_json)
+    identity = json.loads((ROOT / "fdroid/repository.json").read_text())
+    site = args.site.resolve()
+    if not (site / "index.html").is_file() or not (site / "releases/index.html").is_file():
+        raise ValueError("Build the Astro website before generating its F-Droid repository.")
+    output = site / "fdroid"
+    if output.exists():
+        raise ValueError("F-Droid output already exists; start with a clean site build.")
+
+    # Read the release identity at its tag, not a future version prepared on main.
+    tag_settings = subprocess.check_output([
+        "gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/contents/build/release.version",
+        "-f", f"ref={release['tag']}", "--method", "GET",
+        "-H", "Accept: application/vnd.github.raw+json",
+    ], text=True)
+    settings = dict(line.split("=", 1) for line in tag_settings.splitlines()
+                    if line and not line.startswith("#"))
+    trusted = read_settings(ROOT / "build/release.version")
+    if settings.get("AERI_SIGNER_SHA256") != trusted["AERI_SIGNER_SHA256"]:
+        raise ValueError("Tagged release uses a different APK signing identity.")
+
+    private = Path.home() / ".local/share/aeri-fdroid"
+    keystore = Path(os.environ.get("FDROID_KEYSTORE_FILE", private / "repo.keystore")).resolve()
+    storepass = os.environ.get("FDROID_KEYSTORE_PASSWORD")
+    keypass = os.environ.get("FDROID_KEY_PASSWORD")
+    if storepass is None:
+        storepass = (private / "keystore.pass").read_text().strip()
+    if keypass is None:
+        keypass = (private / "key.pass").read_text().strip()
+    cert = subprocess.check_output([
+        "keytool", "-exportcert", "-keystore", str(keystore), "-alias", identity["keyAlias"],
+        "-storepass:env", "AERI_FDROID_STORE_PASS",
+    ], env={**os.environ, "AERI_FDROID_STORE_PASS": storepass}, stderr=subprocess.DEVNULL)
+    if hashlib.sha256(cert).hexdigest().upper() != identity["fingerprint"]:
+        raise ValueError("F-Droid signing key differs from the published repository identity.")
+
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="aeri-fdroid-", dir=args.work_dir) as temporary:
+        work = Path(temporary)
+        work.chmod(0o700)
+        repo = work / "repo"
+        repo.mkdir()
+        apk = repo / release["filename"]
+        if args.apk:
+            shutil.copyfile(args.apk, apk)
+        else:
+            with requests.get(release["download_url"], stream=True, timeout=(20, 120)) as response:
+                response.raise_for_status()
+                with apk.open("wb") as stream:
+                    size = 0
+                    for chunk in response.iter_content(1024 * 1024):
+                        size += len(chunk)
+                        if size > release["size_bytes"]:
+                            raise ValueError("Download exceeded its declared size.")
+                        stream.write(chunk)
+        check_download(apk, release)
+        verified = verify(apk, release["version"], settings)
+        code = verified["version_code"]
+        common.config = {"jarsigner": shutil.which("jarsigner")}
+        previous = requests.get(identity["url"] + "/entry.jar", timeout=30)
+        if previous.status_code != 404:
+            previous.raise_for_status()
+            previous_index, _ = index.download_repo_index_v2(
+                identity["url"] + "?fingerprint=" + identity["fingerprint"]
+            )
+            check_rollback(code, previous_index)
+
+        (work / "metadata").mkdir()
+        metadata = yaml.safe_load((ROOT / "fdroid/metadata.yml").read_text())
+        metadata.update({"CurrentVersion": release["version"], "CurrentVersionCode": code,
+                         "AllowedAPKSigningKeys": [verified["signer"]]})
+        (work / "metadata" / f"{PACKAGE}.yml").write_text(yaml.safe_dump(metadata, sort_keys=False))
+        screenshots = work / "metadata" / PACKAGE / "en-US" / "phoneScreenshots"
+        screenshots.mkdir(parents=True)
+        for name in ("browsing-floating", "bookmarks", "reader", "read-later"):
+            image = ROOT / "website/public/assets/screens" / f"{name}.webp"
+            if image.is_file():
+                from PIL import Image
+                Image.open(image).convert("RGB").save(screenshots / f"{name}.png")
+        shutil.copyfile(ROOT / "website/public/assets/icons/aeri-512.png", screenshots.parent / "icon.png")
+        shutil.copyfile(ROOT / "website/public/assets/icons/aeri-512.png", work / "icon.png")
+        config = {
+            "repo_url": identity["url"], "repo_name": identity["name"],
+            "repo_description": "Official Aeri Browser releases for Android. Published by the Aeri project.",
+            "repo_icon": "icon.png", "repo_keyalias": identity["keyAlias"],
+            "keystore": str(keystore), "keystorepass": storepass, "keypass": keypass,
+            "sdk_path": os.environ.get("ANDROID_HOME", str(Path.home() / "Android/Sdk")),
+            "make_current_version_link": False, "archive_older": 0,
+        }
+        (work / "config.yml").write_text(yaml.safe_dump(config))
+        (work / "config.yml").chmod(0o600)
+        subprocess.run(["fdroid", "update", "--use-date-from-apk"], cwd=work, check=True)
+        verify_index(repo, identity, release, code)
+        # fdroidserver's diagnostics contain build-host tool paths; clients do not need them.
+        shutil.rmtree(repo / "status", ignore_errors=True)
+        # A browser visiting the repo gets Aeri's installation instructions.
+        (repo / "index.html").write_text(
+            '<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="robots" content="noindex"><meta http-equiv="refresh" '
+            'content="0;url=/releases/#fdroid"><title>Aeri F-Droid repository</title>'
+            '<a href="/releases/#fdroid">Install Aeri with F-Droid</a></html>\n'
+        )
+        (repo / "repository.json").write_text(json.dumps({
+            **identity, "version": release["version"], "versionCode": code, "sha256": release["sha256"],
+        }, indent=2) + "\n")
+        for path in repo.rglob("*"):
+            if path.is_symlink() or path.suffix in {".jks", ".keystore", ".p12", ".pass", ".yml"}:
+                raise ValueError("Unexpected private file or symlink in the public F-Droid output.")
+        size = sum(p.stat().st_size for directory in (site, repo) for p in directory.rglob("*") if p.is_file())
+        if size > SIZE_LIMIT:
+            raise ValueError("Combined website and F-Droid repository exceed the Pages size budget.")
+        output.mkdir()
+        shutil.copytree(repo, output / "repo")
+        print(f"Verified F-Droid {release['version']} (Android code {code}); site and repo {size:,} bytes.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit(f"F-Droid publication failed ({type(error).__name__}): {error}")

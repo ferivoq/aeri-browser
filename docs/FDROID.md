@@ -1,45 +1,61 @@
-# An Aeri F-Droid repository
+# Aeri F-Droid repository
 
-Investigation, 6 December 2026. This is a proposed distribution channel. No repository has been published and no new signing key has been generated.
+The official Aeri binary repository is published with the website at:
 
-## Recommended approach
+**https://aeri.ferencmeszaros.hu/fdroid/repo**
 
-Publish a signed binary repository at `https://aeri.ferencmeszaros.hu/fdroid/repo/`. Users would add it to F-Droid once through a website button or QR code containing the repository URL and certificate fingerprint, then receive Aeri updates through their client.
+Its permanent repository certificate fingerprint is:
 
-Reuse the exact ARM64 APK already published on GitHub Releases. F-Droid supports custom repositories of prebuilt APKs, so generating this feed would not need another Chromium build. This would be an independently maintained Aeri repository; inclusion in the main f-droid.org repository is a separate process.
+```text
+E1D076C14CFE95DCA1ABBDBE809F16C0AEB17C6912B23B446A7891AFDA5AC4CD
+```
 
-Keep the existing Android package and release signature. A separate, persistent repository key signs the index. The APK signing key stays outside CI; the indexing job only needs the repository key. Back up that key and keep its private material and passwords out of source, logs, caches, and public artifacts. For automated indexing, use a protected GitHub Actions environment for its secrets.
+Use the website’s F-Droid button or scan its installation QR code to add the fingerprint-pinned repository. Users receive stable Aeri updates through their F-Droid client. This is Aeri’s own repository, separate from the main f-droid.org catalogue.
 
-References: [F-Droid repository setup](https://f-droid.org/en/docs/Setup_an_F-Droid_App_Repo/), [index and APK signing](https://f-droid.org/en/docs/Signing_Process/).
+## Automated releases
 
-## Release workflow
+Publishing or editing a GitHub Release refreshes the website workflow on `main`. The same job builds the Astro website and its F-Droid feed, then publishes them as one Pages artifact. Website-only deployments also regenerate the feed. A failed verification or signing step leaves the previous deployment intact.
 
-Extend the existing release-to-website workflow with an indexing step:
+The job consumes the same `website/dist/release.json` as the website download. `tools/update-fdroid` downloads that stable ARM64 asset, checks its size and SHA-256, and uses the shared `tools/aeri_release.py` verifier to check the Android package, version, architecture, release certificate, and non-debuggable identity. It reads the version code from `build/release.version` at the release tag so a version prepared on `main` does not change the current stable feed.
 
-1. Resolve the latest stable GitHub Release using the existing release validator. Download its uploaded ARM64 APK and verify its SHA-256, `org.aeribrowser` package, version, architecture, and release certificate against `build/release.version`.
-2. Maintain app metadata in `metadata/org.aeribrowser.yml`, including the description, website, source, issue tracker, license, screenshots, and current stable Android version code. Exclude draft and prerelease builds from the stable feed.
-3. Use a pinned version of `fdroidserver`. Initialize the repository and generate its permanent index key once in private preparation. On subsequent jobs, restore that same key from protected secrets and run `fdroid update` against the already signed APK and maintained metadata. Do not re-sign the APK or create a fresh repository identity on each run.
-4. Copy only the generated public `repo/` contents into the Astro deployment artifact at `fdroid/repo/`. Exclude the keystore, passwords, private configuration, caches, and intermediate files. Disable optional generated APK symlinks if the Pages artifact rejects them.
-5. Deploy the site and repository together through the existing Pages workflow. Every subsequent website deployment must include the feed, so a site-only update cannot delete it. Keep the existing deployment intact if download validation or indexing fails.
-6. Publish an Add to F-Droid button and QR code only after checking the feed in an actual F-Droid client. Include the verified repository fingerprint in both.
+The existing live signed index is verified before checking for an Android version-code rollback. Drafts, prereleases, mismatched APKs, a different APK signer or repository key, and a combined site larger than 900 MB stop publication. APKs keep their original Android release signature. Index generation does not build Chromium or require the Android APK signing key.
 
-The initial local preparation follows the documented `fdroid init` → add signed APK and metadata → `fdroid update` flow. The [current example configuration](https://gitlab.com/fdroid/fdroidserver/-/blob/master/examples/config.yml) documents `repo_url`, repository identity, key configuration, archive behavior, and `make_current_version_link`. Pin the selected tool version and verify its exact configuration during implementation.
+Repository metadata lives in `fdroid/metadata.yml`; the public identity and certificate live in `fdroid/repository.json` and `fdroid/repository.crt`. The job includes the Aeri icon and neutral website screenshots. Host diagnostics, private configuration, credentials, and signing files stay out of the public output.
+
+## Signing and backup
+
+The `fdroid` GitHub Actions environment permits only the `main` branch and supplies these encrypted secrets:
+
+- `FDROID_KEYSTORE_BASE64` — the repository index keystore.
+- `FDROID_KEYSTORE_PASSWORD` — its store password.
+- `FDROID_KEY_PASSWORD` — its signing-key password.
+
+The original repository key and passwords are stored outside the checkout in `~/.local/share/aeri-fdroid/`, with directory mode 0700 and file modes 0600. Back up the entire directory privately. This key is separate from the APK release key. Never regenerate it for routine updates or commit its private material.
+
+The workflow decodes the index keystore only into a temporary runner file, removes it on exit, and uploads only the generated website and public repository. Private configuration is created in a restricted temporary directory and removed after indexing. Do not enable shell tracing or publish private environment variables.
+
+## Local verification
+
+Use Python 3.11, Java, GitHub CLI, and Android SDK build-tools on PATH. Install the hash-pinned dependencies in an isolated virtual environment:
+
+```sh
+python3.11 -m venv .aeri/fdroid-venv
+.aeri/fdroid-venv/bin/pip install --require-hashes -r fdroid/requirements.txt
+.aeri/fdroid-venv/bin/python -m unittest discover -s fdroid/tests -v
+```
+
+Build the website with `AERI_RELEASE_REPOSITORY=ferivoq/aeri-browser`. Activate the virtual environment and run:
+
+```sh
+tools/update-fdroid --release-json website/dist/release.json --site website/dist
+```
+
+`--apk /path/to/Aeri-VERSION-arm64.apk` reuses a local copy but still performs all checksum and signature checks. A clean Astro build is required before generating the feed. For another signing machine, `FDROID_KEYSTORE_FILE`, `FDROID_KEYSTORE_PASSWORD`, and `FDROID_KEY_PASSWORD` override the default private local files.
+
+Check the resulting `entry.jar` against the pinned fingerprint, then verify its index digest and package hash. Test repository registration, app metadata and an update in the actual F-Droid client. Inspect the live file hashes and repeat a website deployment to confirm it retains the feed.
 
 ## Hosting capacity
 
-The current release is 405,147,295 bytes, and the website is approximately 5 MB. GitHub Pages permits a maximum published site size of 1 GB and has a soft bandwidth limit of 100 GB per month. A single current APK and its indexes fit; three APKs of this size would exceed the site limit. Around 240–260 complete APK downloads alone would approach the monthly bandwidth allowance, before normal site traffic.
+Only the latest stable APK is included. Historical releases remain on GitHub Releases. APKs are generated into the Pages artifact and are never committed to Git. The current APK is about 405 MB, while GitHub Pages permits a 1 GB site and has a soft bandwidth limit of 100 GB per month. Roughly 250 full APK downloads would approach that allowance before normal website traffic. Move to suitable static storage/CDN hosting before sustained demand exceeds these limits, preserving the repository key and planning the client migration.
 
-Start with only the latest stable APK in the Pages feed. Keep historical downloads on GitHub Releases and omit an F-Droid archive from Pages. Do not commit the APK into Git. The deployment job should enforce a total artifact size budget before uploading.
-
-This is suitable for a small initial audience. If downloads grow, move the static repository to storage/CDN hosting with enough capacity and preserve the repository key. The feed URL or mirrors and clients' migration path need explicit planning before that move. A continuously running application server is unnecessary.
-
-Reference: [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
-
-## Acceptance checks before launch
-
-- Add the fingerprint-pinned repository in the F-Droid client and verify its name, icon, app description, screenshots, version, minimum Android version, and ARM64 compatibility.
-- Install the existing public release, then update it through F-Droid using a newer signed public version. Confirm the Android signer matches and browsing data survives.
-- Confirm the APK bytes and checksum served by the repository match the corresponding GitHub Release asset.
-- Reject a wrong package, wrong signer, checksum mismatch, stale version code, or invalid index signature without replacing the public repository.
-- Refresh the website independently and check that the repository files remain available. Confirm that deployment artifacts contain no private configuration or keys.
-- Exercise a complete release-triggered indexing/deployment run on the chosen CI runner. Its runtime and memory requirements have not been measured in this investigation.
+References: [F-Droid repository setup](https://f-droid.org/en/docs/Setup_an_F-Droid_App_Repo/), [repository signing](https://f-droid.org/en/docs/Signing_Process/), [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).

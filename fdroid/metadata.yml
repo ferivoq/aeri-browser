@@ -1,0 +1,21 @@
+Categories:
+  - Internet
+License: BSD-3-Clause
+AuthorName: Mészáros Ferenc
+WebSite: https://aeri.ferencmeszaros.hu/
+SourceCode: https://github.com/ferivoq/aeri-browser
+IssueTracker: https://github.com/ferivoq/aeri-browser/issues
+Name: Aeri Browser
+Summary: An Android browser with a bottom address bar
+Description: |-
+  Aeri is an open source browser for Android with classic and floating bottom bars.
+  Swipe between tabs, organize bookmarks into spaces and folders, save articles
+  for later, and customize reader mode and the appearance of individual sites.
+
+  Includes ad and tracker blocking, configurable search shortcuts, backups, and
+  optional AI summaries and search. On-device AI requires compatible Android
+  AICore hardware. Optional ChatGPT features require an eligible account and send
+  the reviewed content to OpenAI. AI features can be turned off in Settings.
+
+  This repository distributes the official ARM64 release APK unchanged, with the
+  same signing identity as GitHub Releases. Android 10 or later is required.
