@@ -529,5 +529,16 @@
     <string name="aeri_chat_sign_in_limited">OpenAI is limiting sign-in attempts. Wait a little before trying again.</string>
     <string name="aeri_chat_sign_in_unavailable">OpenAI could not finish sign-in. Please try again later.</string>
     <string name="aeri_chat_local_connection">Aeri could not receive the browser’s reply on this device. Start sign-in again and return to Aeri after approval.</string>
+    <string name="aeri_update_check">Check for updates</string>
+    <string name="aeri_update_checking">Checking GitHub Releases…</string>
+    <string name="aeri_update_rate_limited">GitHub is limiting requests. Try again later.</string>
+    <string name="aeri_update_unreachable">Couldn’t reach GitHub. Tap to try again.</string>
+    <string name="aeri_update_invalid">The latest release has no verified ARM64 download.</string>
+    <string name="aeri_update_no_release">No public release is available.</string>
+    <string name="aeri_update_current">Aeri is up to date.</string>
+    <string name="aeri_update_available">Aeri %1$s is available.</string>
+    <string name="aeri_update_download">Download APK</string>
+    <string name="aeri_update_queued">Download started. Open the APK from Downloads to update Aeri.</string>
+    <string name="aeri_update_failed">Couldn’t start the download. Try again.</string>
     <string name="aeri_open_source_licenses">Open-source licenses</string>
 </resources>

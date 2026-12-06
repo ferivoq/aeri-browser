@@ -1,0 +1,116 @@
+// Copyright 2026 The Aeri Browser Authors
+// SPDX-License-Identifier: BSD-3-Clause
+
+package org.chromium.chrome.browser.aeri
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+/** User-initiated checks for the public ARM64 distribution. */
+internal object AeriUpdates {
+    private const val REPOSITORY = "ferivoq/aeri-browser"
+    private const val MAX_METADATA_BYTES = 512 * 1024
+    private val versionPattern = Regex("""(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}""")
+    private val digestPattern = Regex("""sha256:[0-9a-f]{64}""", RegexOption.IGNORE_CASE)
+
+    data class Release(val version: String, val filename: String, val url: String, val size: Long)
+    class RateLimited : IOException()
+
+    fun isStableVersion(version: String) = versionPattern.matches(version)
+
+    fun isNewer(candidate: String, installed: String): Boolean {
+        require(isStableVersion(candidate) && isStableVersion(installed))
+        for ((new, old) in candidate.split('.').zip(installed.split('.'))) {
+            if (new.length != old.length) return new.length > old.length
+            if (new != old) return new > old
+        }
+        return false
+    }
+
+    fun parseRelease(json: JSONObject): Release {
+        if (json.opt("draft") != false || json.opt("prerelease") != false) {
+            throw JSONException("Expected a published stable release")
+        }
+        val tag = json.getString("tag_name")
+        val version = tag.removePrefix("v")
+        if (tag != "v$version" || !isStableVersion(version) || json.optString("published_at").isBlank() ||
+            json.isNull("published_at")) throw JSONException("Invalid stable release")
+        val filename = "Aeri-$version-arm64.apk"
+        val url = "https://github.com/$REPOSITORY/releases/download/$tag/$filename"
+        val assets = json.getJSONArray("assets")
+        var release: Release? = null
+        for (index in 0 until assets.length()) {
+            val asset = assets.getJSONObject(index)
+            if (asset.optString("name") != filename) continue
+            val bytes = asset.opt("size")
+            val size = if (bytes is Long) bytes else (bytes as? Int)?.toLong() ?: 0L
+            if (release != null || asset.optString("state") != "uploaded" || size <= 0 ||
+                asset.optString("browser_download_url") != url ||
+                !digestPattern.matches(asset.optString("digest"))) throw JSONException("Invalid release APK")
+            release = Release(version, filename, url, size)
+        }
+        return release ?: throw JSONException("Missing release APK")
+    }
+
+    suspend fun latest(): Release? = withContext(Dispatchers.IO) {
+        val connection = URL("https://api.github.com/repos/$REPOSITORY/releases/latest")
+            .openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("User-Agent", "Aeri-Browser")
+            connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            when (val status = connection.responseCode) {
+                200 -> Unit
+                404 -> return@withContext null
+                429 -> throw RateLimited()
+                403 -> if (connection.getHeaderField("X-RateLimit-Remaining") == "0" ||
+                    connection.getHeaderField("Retry-After") != null) throw RateLimited() else throw IOException("HTTP 403")
+                else -> throw IOException("HTTP $status")
+            }
+            val contents = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (contents.size() + count > MAX_METADATA_BYTES) throw JSONException("Oversized metadata")
+                    contents.write(buffer, 0, count)
+                }
+            }
+            parseRelease(JSONObject(contents.toString("UTF-8")))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun download(context: Context, release: Release): Boolean = withContext(Dispatchers.IO) {
+        val manager = context.getSystemService(DownloadManager::class.java) ?: return@withContext false
+        try {
+            val request = DownloadManager.Request(Uri.parse(release.url))
+                .setTitle(release.filename)
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, release.filename)
+            manager.enqueue(request) > 0
+        } catch (_: RuntimeException) {
+            // The system Downloads provider or public destination can be unavailable.
+            false
+        }
+    }
+}

@@ -98,6 +98,7 @@ android_library("java") {
     "java/src/org/chromium/chrome/browser/aeri/AeriTabSwipe.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriToolbar.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriUi.kt",
+    "java/src/org/chromium/chrome/browser/aeri/AeriUpdates.kt",
     "java/src/org/chromium/chrome/browser/aeri/BrowserController.kt",
     "java/src/org/chromium/chrome/browser/aeri/ChromiumBrowserController.kt",
     "java/src/org/chromium/chrome/browser/aeri/ReplyScrollView.kt",
@@ -236,6 +237,7 @@ robolectric_binary("aeri_browser_junit_tests") {
     "junit/src/org/chromium/chrome/browser/aeri/AeriReplyScrollTest.java",
     "junit/src/org/chromium/chrome/browser/aeri/AeriScreenTest.java",
     "junit/src/org/chromium/chrome/browser/aeri/AeriToolbarConfigTest.java",
+    "junit/src/org/chromium/chrome/browser/aeri/AeriUpdatesTest.java",
     "junit/src/org/chromium/chrome/browser/aeri/ChromiumBrowserControllerTest.java",
   ]
   deps = [

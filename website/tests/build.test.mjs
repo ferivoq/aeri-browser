@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { githubRelease, repository } from './fixtures/release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-test('GitHub Pages build serves escaped release notes and the matching download under a project path', async () => {
+async function checkPagesBuild(base) {
   const out = await mkdtemp(join(tmpdir(), 'aeri-release-'));
   try {
     execFileSync(process.execPath, [
@@ -17,7 +17,7 @@ test('GitHub Pages build serves escaped release notes and the matching download 
     ], {
       cwd: root,
       env: {
-        ...process.env, AERI_BASE_PATH: '/sample-browser', AERI_RELEASE_REPOSITORY: repository,
+        ...process.env, AERI_BASE_PATH: base, AERI_RELEASE_REPOSITORY: repository,
         AERI_RELEASE_TAG: '', GITHUB_TOKEN: 'dummy-build-only',
       },
       stdio: 'pipe',
@@ -33,7 +33,17 @@ test('GitHub Pages build serves escaped release notes and the matching download 
       const apkLinks = [...html.matchAll(/href="([^"]+\.apk)"/g)].map(match => match[1]);
       assert.deepEqual(apkLinks, [data.assets[0].browser_download_url]);
       for (const [, url] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
-        assert.ok(url.startsWith('/sample-browser/'), `Unexpected URL outside Pages base: ${url}`);
+        assert.ok(url.startsWith(base + '/'), `Unexpected URL outside Pages base: ${url}`);
+      }
+      const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
+      assert.ok(scripts.length > 0, 'Expected an interactive browser module');
+      const pageUrl = new URL(base + '/', 'https://aeri.example');
+      for (const src of scripts) {
+        const url = new URL(src, pageUrl);
+        assert.equal(url.origin, pageUrl.origin);
+        assert.ok(url.pathname.startsWith(pageUrl.pathname));
+        const installed = await readFile(join(out, url.pathname.slice(pageUrl.pathname.length)), 'utf8');
+        assert.ok(installed.trim().length > 0, `Missing compiled module at ${url.pathname}`);
       }
     }
     assert.ok(notes.includes('Smoother tab navigation.'));
@@ -49,4 +59,10 @@ test('GitHub Pages build serves escaped release notes and the matching download 
   } finally {
     await rm(out, { recursive: true, force: true });
   }
-});
+}
+
+test('project-path release build serves its interactive module, release notes and matching download', () =>
+  checkPagesBuild('/sample-browser'));
+
+test('custom-domain release build serves its interactive module, release notes and matching download', () =>
+  checkPagesBuild(''));

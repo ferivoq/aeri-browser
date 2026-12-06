@@ -127,6 +127,7 @@ internal class AeriSettings(
     private var recentlyClosed: AeriSettingsActions.RecentlyClosed? = null
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var aboutJob: Job? = null
+    private var updateJob: Job? = null
     private var aiStatusJob: Job? = null
     private var modelLabels: Pair<String, Map<String, String>>? = null
     private var conversationJob: Job? = null
@@ -264,6 +265,8 @@ internal class AeriSettings(
         stopRecentlyClosed()
         aboutJob?.cancel()
         aboutJob = null
+        updateJob?.cancel()
+        updateJob = null
         aiStatusJob?.cancel()
         aiStatusJob = null
         conversationJob?.cancel()
@@ -1786,6 +1789,11 @@ internal class AeriSettings(
         }
         preference(fields, R.string.aeri_chromium_version, icon = Icon.GLOBE, summary = engineVersion)
         if (activity.packageName == "org.aeribrowser") {
+            if (AeriUpdates.isStableVersion(version) &&
+                activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 &&
+                Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
+                updateCheck(body, token, version)
+            }
             preference(fields, R.string.aeri_open_source_licenses, icon = Icon.LIST) {
                 openSite("chrome://credits/")
             }
@@ -1835,6 +1843,52 @@ internal class AeriSettings(
                 show(id)
             }
         }
+    }
+
+    private fun updateCheck(body: LinearLayout, token: Int, installed: String) {
+        val rows = group(body)
+        val offer = column()
+        lateinit var status: TextView
+        status = preference(rows, R.string.aeri_update_check, Icon.RELOAD, summary = "GitHub Releases") {
+            if (updateJob?.isActive == true) return@preference
+            offer.removeAllViews()
+            status.setText(R.string.aeri_update_checking)
+            updateJob = work.launch {
+                val release = try {
+                    AeriUpdates.latest()
+                } catch (_: AeriUpdates.RateLimited) {
+                    status.setText(R.string.aeri_update_rate_limited)
+                    return@launch
+                } catch (_: IOException) {
+                    status.setText(R.string.aeri_update_unreachable)
+                    return@launch
+                } catch (_: JSONException) {
+                    status.setText(R.string.aeri_update_invalid)
+                    return@launch
+                }
+                if (!current(token)) return@launch
+                if (release == null) {
+                    status.setText(R.string.aeri_update_no_release)
+                } else if (!AeriUpdates.isNewer(release.version, installed)) {
+                    status.setText(R.string.aeri_update_current)
+                } else {
+                    status.text = activity.getString(R.string.aeri_update_available, release.version)
+                    preference(offer, R.string.aeri_update_download, Icon.DOWNLOAD,
+                        summary = android.text.format.Formatter.formatShortFileSize(activity, release.size)) download@{
+                        if (updateJob?.isActive == true) return@download
+                        updateJob = work.launch {
+                            val started = AeriUpdates.download(activity.applicationContext, release)
+                            if (current(token)) {
+                                status.setText(if (started) R.string.aeri_update_queued else R.string.aeri_update_failed)
+                                if (started) offer.removeAllViews()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        rows.addView(offer)
     }
 
     private fun confirm(prompt: String, label: Int, accept: () -> Unit) {

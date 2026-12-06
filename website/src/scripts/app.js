@@ -434,31 +434,60 @@
   const sheetBody = document.getElementById('sheet-body');
   const sheetTitle = document.getElementById('sheet-title');
   const handle = document.getElementById('sheet-handle');
+  const sheetEntries = new Map();
   let sheetMotion;
   let closing = false;
+  let backRequested = false;
   let origin;
-  const closeSheet = async () => {
+  const hideSheet = async () => {
     if (!sheet?.open || closing) return;
     closing = true;
+    sheet.classList.add('is-closing');
     const from = getComputedStyle(sheet).transform;
     sheetMotion?.cancel();
-    sheetMotion = move(sheet, [{ transform: from === 'none' ? 'translateY(0)' : from }, { transform: 'translateY(110%)' }], 350);
-    if (sheetMotion) await sheetMotion.finished.catch(() => {});
+    const motion = move(sheet, [{ transform: from === 'none' ? 'translateY(0)' : from }, { transform: 'translateY(110%)' }], 350);
+    sheetMotion = motion;
+    if (motion) await motion.finished.catch(() => {});
+    if (sheetMotion !== motion) return;
     sheet.close(); sheet.style.transform = ''; closing = false;
   };
+  const closeSheet = () => {
+    if (closing || backRequested || !sheet?.open) return;
+    if (sheetEntries.has(history.state?.aeriSheet)) {
+      backRequested = true;
+      history.back();
+    } else {
+      hideSheet();
+    }
+  };
   const openSheet = (title, content, trigger) => {
-    if (!sheet || sheet.open) return;
+    if (!sheet) return;
+    sheetMotion?.cancel();
+    closing = false;
+    sheet.classList.remove('is-closing');
     origin = trigger;
     sheetTitle.textContent = title;
     sheetBody.replaceChildren(content);
     sheet.style.transform = '';
-    sheet.showModal(); document.body.classList.add('sheet-open');
+    if (!sheet.open) sheet.showModal();
+    document.body.classList.add('sheet-open');
     sheetBody.scrollTop = 0;
     sheetMotion = move(sheet, [{ transform: 'translateY(110%)' }, { transform: 'translateY(0)' }], 490);
   };
-  document.querySelectorAll('[data-preview]').forEach(link => link.addEventListener('click', event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !sheet) return;
-    event.preventDefault();
+  function registerSheet(link, show) {
+    if (!sheet) return;
+    const key = link.getAttribute('href');
+    if (!link.closest('[data-shot-copy]') && !sheetEntries.has(key)) sheetEntries.set(key, show);
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (sheet.open) return;
+      history.pushState({ ...history.state, aeriSheet: key }, '');
+      sheetEntries.set(key, show);
+      show();
+    });
+  }
+  document.querySelectorAll('[data-preview]').forEach(link => registerSheet(link, () => {
     const content = document.createDocumentFragment();
     const image = new Image(1272, 2800);
     image.alt = link.querySelector('img').alt;
@@ -470,13 +499,21 @@
     content.append(image, full);
     openSheet(link.dataset.previewTitle, content, trigger);
   }));
-  document.querySelectorAll('[data-info-sheet]').forEach(link => link.addEventListener('click', event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !sheet) return;
+  document.querySelectorAll('[data-info-sheet]').forEach(link => {
     const key = link.dataset.infoSheet;
     const template = document.getElementById(`${key}-template`);
-    if (!template) return;
-    event.preventDefault(); openSheet(key === 'install' ? 'Install Aeri' : 'AI features', template.content.cloneNode(true), link);
-  }));
+    if (template) registerSheet(link, () => openSheet(key === 'install' ? 'Install Aeri' : 'AI features', template.content.cloneNode(true), link));
+  });
+  function restoreSheet() {
+    backRequested = false;
+    const show = sheetEntries.get(history.state?.aeriSheet);
+    if (show) show();
+    else hideSheet();
+  }
+  if (sheet) {
+    window.addEventListener('popstate', restoreSheet);
+    restoreSheet();
+  }
   document.getElementById('sheet-done')?.addEventListener('click', closeSheet);
   sheet?.addEventListener('cancel', event => { event.preventDefault(); closeSheet(); });
   sheet?.addEventListener('close', () => { document.body.classList.remove('sheet-open'); origin?.focus({ preventScroll: true }); });

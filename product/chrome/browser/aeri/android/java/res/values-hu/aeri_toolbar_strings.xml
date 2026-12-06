@@ -529,5 +529,16 @@
     <string name="aeri_chat_sign_in_limited">Az OpenAI korlátozza a bejelentkezési kísérleteket. Várj egy kicsit, majd próbáld újra.</string>
     <string name="aeri_chat_sign_in_unavailable">Az OpenAI nem tudta befejezni a bejelentkezést. Próbáld újra később.</string>
     <string name="aeri_chat_local_connection">Az Aeri nem tudta fogadni a böngésző válaszát ezen az eszközön. Indítsd újra a bejelentkezést, majd a jóváhagyás után térj vissza az Aeribe.</string>
+    <string name="aeri_update_check">Frissítések keresése</string>
+    <string name="aeri_update_checking">Kiadások keresése a GitHubon…</string>
+    <string name="aeri_update_rate_limited">A GitHub átmenetileg korlátozza a kéréseket. Próbáld újra később.</string>
+    <string name="aeri_update_unreachable">Nem sikerült elérni a GitHubot. Koppints az újrapróbálkozáshoz.</string>
+    <string name="aeri_update_invalid">A legújabb kiadáshoz nincs ellenőrizhető ARM64-es letöltés.</string>
+    <string name="aeri_update_no_release">Nincs elérhető nyilvános kiadás.</string>
+    <string name="aeri_update_current">Az Aeri naprakész.</string>
+    <string name="aeri_update_available">Megjelent az Aeri %1$s.</string>
+    <string name="aeri_update_download">APK letöltése</string>
+    <string name="aeri_update_queued">A letöltés elindult. A frissítéshez nyisd meg az APK-t a Letöltések mappából.</string>
+    <string name="aeri_update_failed">A letöltés nem indult el. Próbáld újra.</string>
     <string name="aeri_open_source_licenses">Nyílt forráskódú licencek</string>
 </resources>

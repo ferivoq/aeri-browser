@@ -256,6 +256,14 @@ body.sheet-open { overflow: hidden; }
 }
 .aeri-sheet[open] { display: flex; flex-direction: column; }
 .aeri-sheet::backdrop { background: #090a0d99; }
+@media (prefers-reduced-motion: no-preference) {
+  .aeri-sheet[open]::backdrop {
+    transition: opacity .32s ease;
+    opacity: 1;
+    @starting-style { opacity: 0; }
+  }
+  .aeri-sheet.is-closing::backdrop { opacity: 0; }
+}
 .sheet-handle {
   display: grid;
   flex: none;
