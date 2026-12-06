@@ -37,3 +37,13 @@ Native interface icons in `public/assets/aeri-icons.svg` are converted from the 
 ## Hosting
 
 The release workflow reads the deployed base path from GitHub Pages. On [Aeri’s custom domain](https://aeri.ferencmeszaros.hu/) the site is served at the root. Re-run the workflow after changing the Pages domain. Published releases refresh the site automatically. For a local project-path preview, set `AERI_BASE_PATH=/your-repository` before building.
+
+## Branding and search metadata
+
+`src/components/SiteMetadata.astro` supplies page titles, descriptions, canonical URLs, Open Graph and X cards, and structured data for the website, project, creator, and Android app. The official X account is [@aeribrowser](https://x.com/aeribrowser). Keep these identities consistent with visible content.
+
+`site` in `astro.config.mjs` defines the production origin. Base-aware endpoints generate `sitemap.xml` for the homepage and release notes and advertise it through `robots.txt`. The legacy HTML redirect stays out of the sitemap.
+
+The share image and PNG icons are committed static assets. Run `npm run assets:branding` to recreate them from the original SVG logo and real phone screenshots. The script also emits `public/favicon.ico`. The social image is 1200 × 630 pixels and uses the same purple-and-mint branding as the browser.
+
+After deployment, verify the live metadata, image, icons, sitemap, and robots file. Search Console verification and requests for indexing require access to the site owner's Google account. These files help search engines discover and understand the site; indexing and search-result appearance remain controlled by the search engines.

@@ -1,0 +1,127 @@
+---
+import { homeUrl, releasesUrl } from '../data/paths';
+import { device, release, repositoryUrl } from '../data/release';
+
+interface Props {
+  page: 'home' | 'releases';
+}
+
+const isHome = Astro.props.page === 'home';
+const website = new URL(homeUrl, Astro.site).href;
+const canonical = new URL(isHome ? homeUrl : releasesUrl, Astro.site).href;
+const asset = (path: string) => new URL(path, website).href;
+const title = isHome
+  ? 'Aeri Browser — Open-source Android browser'
+  : `Aeri${release ? ' ' + release.version : ''} download and release notes`;
+const description = isHome
+  ? 'Aeri is a free, open-source Android browser with ad blocking, bookmark spaces, reader mode, a floating address bar, and optional AI. Download the ARM64 APK.'
+  : `Download Aeri${release ? ' ' + release.version : ''} for Android ${device.minAndroid} or later. Signed ARM64 APK, release notes, installation instructions, and SHA-256 checksum.`;
+const socialImage = asset('assets/aeri-social.png');
+const imageDescription = 'Aeri Browser with its floating address bar and bookmark spaces on Android.';
+const publisherId = website + '#project';
+const creatorId = website + '#creator';
+const websiteId = website + '#website';
+const applicationId = website + '#app';
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': publisherId,
+      name: 'Aeri Browser',
+      url: website,
+      logo: {
+        '@type': 'ImageObject',
+        url: asset('assets/icons/aeri-512.png'),
+        width: 512,
+        height: 512,
+      },
+      sameAs: [repositoryUrl, 'https://x.com/aeribrowser'],
+    },
+    {
+      '@type': 'Person',
+      '@id': creatorId,
+      name: 'Mészáros Ferenc',
+      url: 'https://ferencmeszaros.hu/',
+    },
+    {
+      '@type': 'WebSite',
+      '@id': websiteId,
+      name: 'Aeri Browser',
+      alternateName: 'Aeri',
+      url: website,
+      inLanguage: 'en',
+      publisher: { '@id': publisherId },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': applicationId,
+      name: 'Aeri Browser',
+      url: website,
+      description: 'Free, open-source Chromium browser for Android with its own interface.',
+      applicationCategory: 'BrowserApplication',
+      operatingSystem: `Android ${device.minAndroid} or later`,
+      softwareRequirements: 'ARM64 (arm64-v8a)',
+      isAccessibleForFree: true,
+      license: asset('LICENSE.txt'),
+      image: socialImage,
+      screenshot: asset('assets/screens/browsing-floating.webp'),
+      publisher: { '@id': publisherId },
+      creator: { '@id': creatorId },
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+        url: website + '#download',
+      },
+      ...(release && {
+        softwareVersion: release.version,
+        downloadUrl: release.download_url,
+      }),
+    },
+    {
+      '@type': 'WebPage',
+      '@id': canonical + '#page',
+      name: title,
+      description,
+      url: canonical,
+      isPartOf: { '@id': websiteId },
+      about: { '@id': applicationId },
+      inLanguage: 'en',
+    },
+  ],
+};
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta name="author" content="Mészáros Ferenc" />
+<meta name="application-name" content="Aeri Browser" />
+<meta name="apple-mobile-web-app-title" content="Aeri Browser" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<link rel="canonical" href={canonical} />
+<link rel="sitemap" href={asset('sitemap.xml')} type="application/xml" />
+<link rel="icon" href={asset('favicon.ico')} sizes="48x48" />
+<link rel="icon" href={asset('assets/icons/aeri-96.png')} type="image/png" sizes="96x96" />
+<link rel="icon" href={asset('assets/aeri.svg')} type="image/svg+xml" sizes="any" />
+<link rel="apple-touch-icon" href={asset('assets/icons/aeri-180.png')} sizes="180x180" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Aeri Browser" />
+<meta property="og:locale" content="en_GB" />
+<meta property="og:url" content={canonical} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:image" content={socialImage} />
+<meta property="og:image:secure_url" content={socialImage} />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={imageDescription} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@aeribrowser" />
+<meta name="twitter:creator" content="@aeribrowser" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={socialImage} />
+<meta name="twitter:image:alt" content={imageDescription} />
+<script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData).replaceAll('<', '\\u003c')} />

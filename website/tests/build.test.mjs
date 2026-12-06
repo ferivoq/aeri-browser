@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { githubRelease, repository } from './fixtures/release.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -23,11 +24,35 @@ async function checkPagesBuild(base) {
       stdio: 'pipe',
     });
     const data = githubRelease();
+    const website = `https://aeri.ferencmeszaros.hu${base}/`;
     const [home, notes, legacy, metadata] = await Promise.all(['index.html', 'releases/index.html', 'releases.html', 'release.json'].map(name =>
       readFile(join(out, name), 'utf8')
     ));
     assert.ok(legacy.includes(`location.replace("${base}/releases/" + location.search + location.hash)`));
     for (const [html, path] of [[home, '/'], [notes, '/releases/']]) {
+      const canonical = `https://aeri.ferencmeszaros.hu${base}${path}`;
+      assert.ok(html.includes(`rel="canonical" href="${canonical}"`));
+      assert.ok(html.includes(`property="og:url" content="${canonical}"`));
+      assert.ok(html.includes(`property="og:image" content="${website}assets/aeri-social.png"`));
+      assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+      assert.ok(html.includes('name="twitter:site" content="@aeribrowser"'));
+      assert.ok(html.includes('href="https://x.com/aeribrowser"'));
+      assert.ok(!html.includes('content="noindex"'));
+      const json = html.match(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+      assert.ok(json, 'Expected search-readable structured data');
+      const graph = JSON.parse(json)['@graph'];
+      const site = graph.find(item => item['@type'] === 'WebSite');
+      assert.equal(site.name, 'Aeri Browser');
+      assert.equal(site.url, website);
+      const publisher = graph.find(item => item['@type'] === 'Organization');
+      assert.ok(publisher.sameAs.includes('https://x.com/aeribrowser'));
+      const application = graph.find(item => item['@type'] === 'SoftwareApplication');
+      assert.equal(application.operatingSystem, 'Android 10 or later');
+      assert.equal(application.softwareVersion, '1.2.3');
+      assert.equal(application.downloadUrl, data.assets[0].browser_download_url);
+      assert.equal(application.offers.price, '0');
+      assert.equal(application.aggregateRating, undefined);
+      assert.equal(graph.find(item => item['@type'] === 'WebPage').url, canonical);
       assert.ok(html.includes(data.assets[0].browser_download_url));
       assert.ok(html.includes('1.2.3'));
       assert.ok(!html.includes('dummy-build-only'));
@@ -57,6 +82,20 @@ async function checkPagesBuild(base) {
       }
     }
     assert.ok(notes.includes('Smoother tab navigation.'));
+    const robots = await readFile(join(out, 'robots.txt'), 'utf8');
+    assert.ok(robots.includes('User-agent: *\nAllow: /'));
+    assert.ok(robots.includes(`Sitemap: ${website}sitemap.xml`));
+    const sitemap = await readFile(join(out, 'sitemap.xml'), 'utf8');
+    assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) => url),
+      [website, website + 'releases/']);
+    const social = await sharp(join(out, 'assets/aeri-social.png')).metadata();
+    assert.equal(social.width, 1200);
+    assert.equal(social.height, 630);
+    for (const size of [96, 180, 512]) {
+      const icon = await sharp(join(out, `assets/icons/aeri-${size}.png`)).metadata();
+      assert.equal(icon.width, size);
+      assert.equal(icon.height, size);
+    }
     assert.ok(!notes.includes('<script data-test>fixture()'));
     assert.ok(notes.includes('&lt;script data-test'));
     assert.ok(notes.includes('3 January 2026'));

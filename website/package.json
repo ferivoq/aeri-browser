@@ -6,6 +6,7 @@
     "node": ">=22.23.4"
   },
   "scripts": {
+    "assets:branding": "node scripts/render-branding.mjs",
     "dev": "astro dev",
     "check": "astro check",
     "test": "node --test tests/*.test.mjs",

@@ -8,6 +8,7 @@ if (!/^\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/?)*$/.test(base)) {
 const metadata = await resolveRelease(process.env);
 
 export default defineConfig({
+  site: 'https://aeri.ferencmeszaros.hu',
   base,
   output: 'static',
   trailingSlash: 'always',
