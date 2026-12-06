@@ -1,8 +1,6 @@
 name: Release website
 
 on:
-  release:
-    types: [published, edited, released, unpublished, deleted]
   push:
     branches: [main]
     paths:

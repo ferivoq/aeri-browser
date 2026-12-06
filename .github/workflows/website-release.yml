@@ -1,0 +1,21 @@
+name: Refresh website after a release
+
+on:
+  release:
+    types: [released, edited, unpublished, deleted]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # Pages can serve old files when a release shares the preceding push's SHA.
+      - name: Start the website deployment on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
