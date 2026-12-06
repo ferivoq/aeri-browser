@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pages: read
     defaults:
       run:
         working-directory: website
@@ -36,11 +37,15 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
       - run: npm test && npm run check
+      - name: Read the site's configured Pages path
+        if: github.event.repository.visibility == 'public'
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Build from the latest published stable release
         run: npm run build
         env:
           AERI_RELEASE_REPOSITORY: ${{ github.repository }}
-          AERI_BASE_PATH: /${{ github.event.repository.name }}
+          AERI_BASE_PATH: ${{ steps.pages.outputs.base_path || '/' }}
           GITHUB_TOKEN: ${{ github.token }}
       - name: Package the public site
         if: github.event.repository.visibility == 'public'

@@ -2,7 +2,7 @@
 
 Aeri is an Android browser built on Chromium, with a bottom address bar, tab previews, bookmark spaces, Read Later, reader mode, and optional AI. This repository contains the browser changes and the Astro website.
 
-[Screenshots and features](https://ferivoq.github.io/aeri-browser/) · [Release notes](https://ferivoq.github.io/aeri-browser/releases.html)
+[Screenshots and features](https://aeri.ferencmeszaros.hu/) · [Release notes](https://aeri.ferencmeszaros.hu/releases.html)
 
 ## Install
 

@@ -34,4 +34,4 @@ Native interface icons in `public/assets/aeri-icons.svg` are converted from the 
 
 ## Hosting
 
-Deploy `dist/` to a static host. Set `AERI_BASE_PATH=/your-repository` when serving a GitHub Pages project site, or leave it unset for a domain root. Rebuild whenever the public release changes to refresh the APK link and release notes.
+The release workflow reads the deployed base path from GitHub Pages. On [Aeri’s custom domain](https://aeri.ferencmeszaros.hu/) the site is served at the root. Re-run the workflow after changing the Pages domain. Published releases refresh the site automatically. For a local project-path preview, set `AERI_BASE_PATH=/your-repository` before building.
