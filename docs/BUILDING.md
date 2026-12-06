@@ -16,6 +16,10 @@ The wrapper verifies both Git pins, sets gclient's Android configuration, and pr
 
 The build invokes GN with [the ARM64 development arguments](../build/android-arm64.gn) and runs `autoninja -C out/AndroidArm64 chrome_public_apk`. Reduced native symbols save link time and disk space. Siso writes `.aeri/upstream/src/out/AndroidArm64/apks/ChromePublic.apk`. On success the wrapper also saves a versioned baseline APK to `.aeri/apks/`.
 
+Keep `proprietary_codecs = true` and `ffmpeg_branding = "Chrome"` in the shared Android arguments. They enable common MP4/H.264/AAC media and Chromium's HLS demuxer. The FFmpeg setting chooses its codec configuration; Aeri remains unbranded with `is_chrome_branded = false`. Validate both media elements and Media Source Extensions on a native ARM64 device when changing these settings.
+
+Set `AERI_BUILD_JOBS=8` to limit parallel build jobs, and `NINJA_BUILD_IN_BACKGROUND=1` to lower compilation priority while using the PC. These controls apply to Aeri builds and the adapter suite.
+
 ## Aeri adapter
 
 ```bash

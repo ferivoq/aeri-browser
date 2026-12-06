@@ -54,6 +54,11 @@ state="$root/.aeri"
 checkout="$state/upstream"
 src="$checkout/src"
 tools="$state/depot_tools"
+build_parallelism=()
+if [[ -n "${AERI_BUILD_JOBS:-}" ]]; then
+  [[ "$AERI_BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "AERI_BUILD_JOBS must be a positive integer." >&2; exit 2; }
+  build_parallelism=(-j "$AERI_BUILD_JOBS")
+fi
 chromium_url=https://chromium.googlesource.com/chromium/src.git
 tools_url=https://chromium.googlesource.com/chromium/tools/depot_tools.git
 source "$root/chromium.lock"
@@ -128,7 +133,7 @@ fi
 if [[ "$action" == test-adapter ]]; then
   out=out/AeriAdapter
   gn gen "$out" --root-target=//chrome/browser/aeri/android --args="$args"
-  autoninja -C "$out" chrome/browser/aeri/android:aeri_browser_junit_tests
+  autoninja "${build_parallelism[@]}" -C "$out" chrome/browser/aeri/android:aeri_browser_junit_tests
   exec "$out/bin/run_aeri_browser_junit_tests"
 fi
 
@@ -238,7 +243,7 @@ else
 fi
 
 gn gen "$out" --args="$args"
-autoninja -C "$out" chrome_public_apk
+autoninja "${build_parallelism[@]}" -C "$out" chrome_public_apk
 apk="$out/apks/ChromePublic.apk"
 test -s "$apk"
 mkdir -p -- "$state/apks"
