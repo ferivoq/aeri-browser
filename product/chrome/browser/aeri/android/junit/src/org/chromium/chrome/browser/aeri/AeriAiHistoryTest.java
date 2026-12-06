@@ -3,10 +3,16 @@
 
 package org.chromium.chrome.browser.aeri;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
@@ -16,6 +22,8 @@ import java.util.List;
 import java.util.UUID;
 import kotlin.Pair;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(manifest = Config.NONE, sdk = 35)
 public class AeriAiHistoryTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
     private final String id = UUID.randomUUID().toString();

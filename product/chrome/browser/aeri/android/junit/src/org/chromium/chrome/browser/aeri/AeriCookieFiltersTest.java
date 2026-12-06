@@ -3,15 +3,22 @@
 
 package org.chromium.chrome.browser.aeri;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 import org.junit.rules.TemporaryFolder;
 
 import java.nio.file.Files;
 import java.util.List;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(manifest = Config.NONE, sdk = 35)
 public class AeriCookieFiltersTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 

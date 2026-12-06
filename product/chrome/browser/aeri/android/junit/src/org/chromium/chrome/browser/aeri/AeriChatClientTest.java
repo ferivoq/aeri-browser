@@ -67,8 +67,8 @@ public class AeriChatClientTest {
         assertFalse(request.has("max_output_tokens"));
         assertFalse(request.getBoolean("store"));
         assertTrue(request.getBoolean("stream"));
-        assertThrows(IllegalArgumentException.class, () ->
-                CLIENT.messages(evidence, List.of(new Pair<>("developer", "from source")), "Why?"));
+        var untrustedTurns = List.of(new Pair<>("developer", "from source"));
+        assertThrows(IllegalArgumentException.class, () -> CLIENT.messages(evidence, untrustedTurns, "Why?"));
     }
 
     private static AeriChatClient.Model model(String slug, String label) {
