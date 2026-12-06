@@ -71,9 +71,10 @@ async function checkPagesBuild(base) {
       const fdroidLink = html.match(/href="(https:\/\/fdroid\.link\/#[^\"]+)"/)?.[1];
       assert.ok(fdroidLink, 'Expected an F-Droid repository installation button');
       const fdroidIdentity = JSON.parse(await readFile(join(root, '../fdroid/repository.json'), 'utf8'));
-      const fdroidParams = new URLSearchParams(new URL(fdroidLink.replaceAll('&amp;', '&')).hash.slice(1));
-      assert.equal(fdroidParams.get('repo'), fdroidIdentity.url);
-      assert.equal(fdroidParams.get('fingerprint'), fdroidIdentity.fingerprint);
+      // F-Droid Link parses its entire fragment as a repository URL, not a query object.
+      const fdroidRepo = new URL(new URL(fdroidLink.replaceAll('&amp;', '&')).hash.slice(1));
+      assert.equal(fdroidRepo.origin + fdroidRepo.pathname, fdroidIdentity.url);
+      assert.equal(fdroidRepo.searchParams.get('fingerprint'), fdroidIdentity.fingerprint);
       for (const [, url] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
         assert.ok(url.startsWith(base + '/'), `Unexpected URL outside Pages base: ${url}`);
       }
