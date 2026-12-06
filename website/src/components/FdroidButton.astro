@@ -1,11 +1,11 @@
 ---
-import Icon from './Icon.astro';
 import { fdroid } from '../data/fdroid';
 ---
 
 <a class="fdroid-link" href={fdroid.installLink} rel="noopener noreferrer"
   aria-label="Install Aeri with F-Droid" title="Add the official Aeri repository">
-  <Icon name="download" />F-Droid
+  <img src={`${import.meta.env.BASE_URL}assets/fdroid/badge.png`}
+    width="148" height="44" alt="Get it on F-Droid" decoding="async" />
 </a>
 
 <style>
@@ -13,18 +13,9 @@ import { fdroid } from '../data/fdroid';
     display: inline-flex;
     flex: none;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
     min-height: 49px;
-    padding: 10px 16px;
-    border: 1px solid var(--rule);
-    border-radius: 99px;
-    background: var(--surface);
-    color: var(--text);
-    font-size: .9375rem;
-    font-weight: 600;
-    text-decoration: none;
+    border-radius: 8px;
   }
-  .fdroid-link:hover { background: var(--group); }
-  .fdroid-link :global(.ui-icon) { width: 18px; height: 18px; }
+  .fdroid-link img { width: 148px; height: auto; }
+  .fdroid-link:hover { filter: brightness(1.12); }
 </style>

@@ -1,3 +1,14 @@
+F-Droid install badge
+
+Copyright: The F-Droid Contributors
+Source: https://f-droid.org/badge/get-it-on.png
+Artwork: https://gitlab.com/fdroid/artwork
+License: Creative Commons Attribution-ShareAlike 3.0
+License URL: https://creativecommons.org/licenses/by-sa/3.0/
+Change: transparent outer padding trimmed for display.
+Badge documentation: https://f-droid.org/docs/Badges/
+
+
 Obtainium install badge
 
 Source: https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png

@@ -29,7 +29,10 @@
 
 <p align="center">
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522org.aeribrowser%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fferivoq%252Faeri-browser%2522%252C%2522author%2522%253A%2522ferivoq%2522%252C%2522name%2522%253A%2522Aeri%2520Browser%2522%257D">
-    <img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60">
+    <img src="website/public/assets/obtainium/badge.png" alt="Get it on Obtainium" height="44">
+  </a>
+  <a href="https://aeri.ferencmeszaros.hu/releases/#fdroid" title="Install using Aeri's F-Droid repository">
+    <img src="website/public/assets/fdroid/badge.png" alt="Get it on F-Droid" height="44">
   </a>
 </p>
 
