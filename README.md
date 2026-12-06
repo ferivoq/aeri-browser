@@ -26,6 +26,12 @@
   <a href="https://github.com/ferivoq/aeri-browser/issues">Report an issue</a>
 </p>
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522org.aeribrowser%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fferivoq%252Faeri-browser%2522%252C%2522author%2522%253A%2522ferivoq%2522%252C%2522name%2522%253A%2522Aeri%2520Browser%2522%257D">
+    <img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60">
+  </a>
+</p>
+
 Aeri puts browser controls at the bottom of the screen and gives tabs, bookmarks, downloads, and settings their own interface. Choose a classic bottom bar or a floating one, organize saved pages into spaces and folders, and adjust how individual sites look.
 
 ## Screenshots
