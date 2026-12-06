@@ -55,7 +55,7 @@ object AeriInternalPages {
             "bookmarks" -> Destination.PINS
             "settings" -> Destination.SETTINGS
             // This read-only document contains the licenses bundled with the APK.
-            "credits" -> if (scheme == "chrome" && url.path == "/") null else Destination.UNAVAILABLE
+            "credits" -> if (url.spec == "chrome://credits/") null else Destination.UNAVAILABLE
             "aeri-ai", "pdf" -> if (scheme == "chrome-native") null else Destination.UNAVAILABLE
             else -> Destination.UNAVAILABLE
         }

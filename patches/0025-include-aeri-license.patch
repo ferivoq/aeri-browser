@@ -21,3 +21,17 @@ index 340f52c..8db329b 100644
      # Defined by downstream projects.
      if (defined(extra_third_party_notice_dirs)) {
        args += [ "--extra-third-party-dirs=$extra_third_party_notice_dirs" ]
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 9ebf05e..f4c9001 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -960,7 +960,8 @@ bool UsesAeriBrowserUi() {
+ 
+ bool IsAeriRestrictedBrowserPage(const GURL& url) {
+   if (url.SchemeIs(content::kChromeUIScheme)) {
+-    return url.host() != chrome::kChromeUINewTabHost;
++    return url.host() != chrome::kChromeUINewTabHost &&
++           url.spec() != chrome::kChromeUICreditsURL;
+   }
+   if (url.SchemeIs(chrome::kChromeNativeScheme)) {
+     return url.host() != chrome::kChromeUINewTabHost &&
