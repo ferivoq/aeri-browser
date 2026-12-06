@@ -1,4 +1,5 @@
 ---
+import { homeUrl, releasesUrl } from '../data/paths';
 import Icon from './Icon.astro';
 import AppearanceMenu from './AppearanceMenu.astro';
 
@@ -7,20 +8,20 @@ interface Props {
 }
 
 const { page } = Astro.props;
-const home = page === 'home' ? '' : 'index.html';
+const home = page === 'home' ? '' : homeUrl;
 const links = [
   { label: 'Download', icon: 'download', href: home + '#download' },
   { label: 'Screenshots', short: 'Screens', icon: 'tabs', href: home + '#screenshots' },
   { label: 'Features', icon: 'settings', href: home + '#features' },
   { label: 'Project', icon: 'branch', href: home + '#github' },
   { label: 'FAQ', icon: 'help', href: home + '#faq' },
-  { label: 'Release notes', short: 'Releases', icon: 'history', href: page === 'releases' ? '#main' : 'releases.html' },
+  { label: 'Release notes', short: 'Releases', icon: 'history', href: page === 'releases' ? '#main' : releasesUrl },
 ];
 ---
 
 <header class="header">
-  <a class="brand" href="index.html" aria-label="Aeri home">
-    <img src="assets/aeri.svg" width="40" height="40" alt="" />
+  <a class="brand" href={homeUrl} aria-label="Aeri home">
+    <img src={`${import.meta.env.BASE_URL}assets/aeri.svg`} width="40" height="40" alt="" />
     <span>Aeri</span>
   </a>
   <nav aria-label="Main navigation">

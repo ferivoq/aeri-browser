@@ -1,4 +1,5 @@
 ---
+import { releasesUrl } from '../../data/paths';
 import Icon from '../Icon.astro';
 import ScreenCapture from './ScreenCapture.astro';
 import { device, release } from '../../data/release';
@@ -13,11 +14,11 @@ const frontSize = '(max-width: 680px) clamp(104px, 29.5vw, 152px), clamp(137px, 
       <div class="download-actions">
         {release ? <>
           <a class="download-link" data-download href={release.download_url} rel="noopener noreferrer"><Icon name="download" />Download APK</a>
-          <a class="install-help" href="releases.html#install" data-info-sheet="install">How to install</a>
-        </> : <a class="download-link" href="releases.html">Release notes</a>}
+          <a class="install-help" href={`${releasesUrl}#install`} data-info-sheet="install">How to install</a>
+        </> : <a class="download-link" href={releasesUrl}>Release notes</a>}
       </div>
       <p class="download-platform">Android {device.minAndroid}+ · {device.architecture}{release && ` · ${release.sizeLabel}`}</p>
-      {release && <p class="download-expiry"><a href="releases.html">{release.prerelease ? 'Pre-release ' : 'Version '}{release.version}</a></p>}
+      {release && <p class="download-expiry"><a href={releasesUrl}>{release.prerelease ? 'Pre-release ' : 'Version '}{release.version}</a></p>}
     </div>
   </div>
   <figure class="app-stage">

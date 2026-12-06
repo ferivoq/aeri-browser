@@ -4,7 +4,7 @@ The website for [Aeri Browser](https://github.com/ferivoq/aeri-browser) is built
 
 ## Local previews
 
-Use Node.js 22.23.4 or newer. Run `npm ci` once, then `npm run dev` for the development server. Run `npm run check` to validate the Astro templates and TypeScript. To preview the production files, run `npm run build` followed by `npm run preview`. Both `/index.html` and `/releases.html` are available in the static build.
+Use Node.js 22.23.4 or newer. Run `npm ci` once, then `npm run dev` for the development server. Run `npm run check` to validate the Astro templates and TypeScript. To preview the production files, run `npm run build` followed by `npm run preview`. The homepage uses `/` and release notes use `/releases/`. The static build emits `index.html` and `releases/index.html`; existing `/releases.html` links redirect to the clean URL, including their query string and section.
 
 Run `npm test` for the release-data checks. Without release settings, local builds work offline and display a source-only preview.
 

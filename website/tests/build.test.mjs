@@ -23,10 +23,11 @@ async function checkPagesBuild(base) {
       stdio: 'pipe',
     });
     const data = githubRelease();
-    const [home, notes, metadata] = await Promise.all(['index.html', 'releases.html', 'release.json'].map(name =>
+    const [home, notes, legacy, metadata] = await Promise.all(['index.html', 'releases/index.html', 'releases.html', 'release.json'].map(name =>
       readFile(join(out, name), 'utf8')
     ));
-    for (const html of [home, notes]) {
+    assert.ok(legacy.includes(`location.replace("${base}/releases/" + location.search + location.hash)`));
+    for (const [html, path] of [[home, '/'], [notes, '/releases/']]) {
       assert.ok(html.includes(data.assets[0].browser_download_url));
       assert.ok(html.includes('1.2.3'));
       assert.ok(!html.includes('dummy-build-only'));
@@ -37,12 +38,21 @@ async function checkPagesBuild(base) {
       }
       const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(([, src]) => src);
       assert.ok(scripts.length > 0, 'Expected an interactive browser module');
-      const pageUrl = new URL(base + '/', 'https://aeri.example');
+      assert.ok(!/href="[^"]*\.html(?:[#?"])/.test(html), 'Page links must use clean URLs');
+      const pageUrl = new URL(base + path, 'https://aeri.example');
+      const siteUrl = new URL(base + '/', pageUrl);
+      for (const [, href] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+        const url = new URL(href.replaceAll('&amp;', '&'), pageUrl);
+        if (url.origin !== pageUrl.origin || href.startsWith('#')) continue;
+        const relative = decodeURIComponent(url.pathname.slice(base.length + 1));
+        const file = !relative || relative.endsWith('/') ? relative + 'index.html' : relative;
+        await readFile(join(out, file));
+      }
       for (const src of scripts) {
         const url = new URL(src, pageUrl);
         assert.equal(url.origin, pageUrl.origin);
-        assert.ok(url.pathname.startsWith(pageUrl.pathname));
-        const installed = await readFile(join(out, url.pathname.slice(pageUrl.pathname.length)), 'utf8');
+        assert.ok(url.pathname.startsWith(siteUrl.pathname));
+        const installed = await readFile(join(out, url.pathname.slice(siteUrl.pathname.length)), 'utf8');
         assert.ok(installed.trim().length > 0, `Missing compiled module at ${url.pathname}`);
       }
     }

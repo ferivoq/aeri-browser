@@ -14,7 +14,7 @@ try {
     for (const device of ['mobile', 'desktop']) {
       const browser = await launch({ chromeFlags: ['--headless', '--disable-dev-shm-usage'] });
       try {
-        const url = `http://127.0.0.1:${server.port}/${page}.html`;
+        const url = `http://127.0.0.1:${server.port}/${page === 'index' ? '' : page + '/'}`;
         const result = await lighthouse(url, {
           port: browser.port,
           onlyCategories: categories,

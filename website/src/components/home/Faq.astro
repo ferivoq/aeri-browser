@@ -1,4 +1,5 @@
 ---
+import { releasesUrl } from '../../data/paths';
 import FaqItem from './FaqItem.astro';
 ---
 <section class="faq" id="faq" aria-labelledby="faq-title">
@@ -8,10 +9,10 @@ import FaqItem from './FaqItem.astro';
       <h3>Getting started</h3>
       <div class="faq-list">
         <FaqItem question="Will Aeri run on my phone?">
-          The APK is for ARM64 phones running Android 10 or later. Open the downloaded file on your phone and tap Install. If Android asks, allow the browser or file manager that opened the file to install apps. <a href="releases.html#install">Installation instructions</a>
+          The APK is for ARM64 phones running Android 10 or later. Open the downloaded file on your phone and tap Install. If Android asks, allow the browser or file manager that opened the file to install apps. <a href={`${releasesUrl}#install`}>Installation instructions</a>
         </FaqItem>
         <FaqItem question="How do I update Aeri?">
-          Open Settings → About → <strong>Check for updates</strong>. If a newer version is available, download the APK and open it to update Aeri. On older versions, you can get the APK from the <a href="releases.html">release notes</a>.
+          Open Settings → About → <strong>Check for updates</strong>. If a newer version is available, download the APK and open it to update Aeri. On older versions, you can get the APK from the <a href={releasesUrl}>release notes</a>.
         </FaqItem>
         <FaqItem question="Can I change my search engine?">
           Choose an engine in Settings → Search engine. For a one-off search, type a shortcut such as <code>!w red panda</code> to search Wikipedia. You can edit these in Settings → Search shortcuts.
@@ -39,7 +40,7 @@ import FaqItem from './FaqItem.astro';
           Open Page info and tap <strong>Reload once without blocking</strong> to test the page. To turn filtering back on for that tab, open Page info again and tap <strong>Reload with blocking on</strong>.
         </FaqItem>
         <FaqItem question="Who sees my searches and AI questions?">
-          Your search engine receives your searches. On supported phones, Aeri can summarize a page on-device. Search for me looks up sources online. If you choose ChatGPT, OpenAI receives the page text or sources and your questions. <a data-info-sheet="ai" href="releases.html#ai-details">AI compatibility and privacy</a>
+          Your search engine receives your searches. On supported phones, Aeri can summarize a page on-device. Search for me looks up sources online. If you choose ChatGPT, OpenAI receives the page text or sources and your questions. <a data-info-sheet="ai" href={`${releasesUrl}#ai-details`}>AI compatibility and privacy</a>
         </FaqItem>
         <FaqItem question="Can I take my bookmarks to a new phone?">
           In Settings → <strong>Backup &amp; Restore</strong>, export a backup and copy the file to your new phone. Restore it in Aeri to bring over your bookmark spaces, folders, pins and Read Later list.

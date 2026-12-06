@@ -10,8 +10,9 @@ const metadata = await resolveRelease(process.env);
 export default defineConfig({
   base,
   output: 'static',
+  trailingSlash: 'always',
   build: {
-    format: 'file',
+    format: 'directory',
     inlineStylesheets: 'always',
   },
   vite: { define: { __AERI_GITHUB_RELEASE__: JSON.stringify(metadata) } },

@@ -1,4 +1,5 @@
 ---
+import { releasesUrl } from '../../data/paths';
 import { device } from '../../data/release';
 ---
 <template id="install-template">
@@ -16,7 +17,7 @@ import { device } from '../../data/release';
       <li><strong>Choose your settings</strong><p>Choose English or Hungarian, pick a search engine and set your theme.</p></li>
     </ol>
     <p>Already using Aeri? Open Settings → About → <strong>Check for updates</strong>.</p>
-    <a class="sheet-text-link" href="releases.html">Build details and checksum</a>
+    <a class="sheet-text-link" href={releasesUrl}>Build details and checksum</a>
   </div>
 </template>
 <template id="ai-template">

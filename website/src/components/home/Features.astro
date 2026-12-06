@@ -1,4 +1,5 @@
 ---
+import { releasesUrl } from '../../data/paths';
 import FeatureRow from './FeatureRow.astro';
 ---
 <section class="features" id="features" aria-labelledby="features-title">
@@ -40,7 +41,7 @@ import FeatureRow from './FeatureRow.astro';
           Use a credential provider such as Bitwarden for supported website passkeys. External providers require Android 14 or later.
         </FeatureRow>
         <FeatureRow id="feature-1-4" icon="sparkle" title="AI features">
-          Summarize pages or use Search for me with sources. Use on-device AI where supported, or connect an eligible ChatGPT account. Turn either feature off in Settings. <a data-info-sheet="ai" href="releases.html#ai-details">AI compatibility and privacy</a>
+          Summarize pages or use Search for me with sources. Use on-device AI where supported, or connect an eligible ChatGPT account. Turn either feature off in Settings. <a data-info-sheet="ai" href={`${releasesUrl}#ai-details`}>AI compatibility and privacy</a>
         </FeatureRow>
       </div>
     </section>

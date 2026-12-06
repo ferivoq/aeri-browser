@@ -22,7 +22,7 @@
 <p align="center">
   <a href="https://aeri.ferencmeszaros.hu/"><strong>Website</strong></a> ·
   <a href="https://github.com/ferivoq/aeri-browser/releases/latest"><strong>Download APK</strong></a> ·
-  <a href="https://aeri.ferencmeszaros.hu/releases.html">Release notes</a> ·
+  <a href="https://aeri.ferencmeszaros.hu/releases/">Release notes</a> ·
   <a href="https://github.com/ferivoq/aeri-browser/issues">Report an issue</a>
 </p>
 
