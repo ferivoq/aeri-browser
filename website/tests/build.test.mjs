@@ -58,6 +58,16 @@ async function checkPagesBuild(base) {
       assert.ok(!html.includes('dummy-build-only'));
       const apkLinks = [...html.matchAll(/href="([^"]+\.apk)"/g)].map(match => match[1]);
       assert.deepEqual(apkLinks, [data.assets[0].browser_download_url]);
+      const obtainiumLink = html.match(/href="(https:\/\/apps\.obtainium\.imranr\.dev\/redirect\?[^\"]+)"/)?.[1];
+      assert.ok(obtainiumLink, 'Expected an Obtainium import button beside the APK download');
+      const deepLink = new URL(obtainiumLink.replaceAll('&amp;', '&')).searchParams.get('r');
+      assert.ok(deepLink.startsWith('obtainium://app/'));
+      assert.deepEqual(JSON.parse(decodeURIComponent(deepLink.slice('obtainium://app/'.length))), {
+        id: 'org.aeribrowser', url: `https://github.com/${repository}`,
+        author: repository.split('/')[0], name: 'Aeri Browser',
+      });
+      assert.ok(html.includes(`src="${base}/assets/obtainium/badge.png"`));
+      assert.ok(html.includes('alt="Get it on Obtainium"'));
       for (const [, url] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
         assert.ok(url.startsWith(base + '/'), `Unexpected URL outside Pages base: ${url}`);
       }

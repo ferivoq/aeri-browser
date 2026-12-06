@@ -1,3 +1,13 @@
+Obtainium install badge
+
+Source: https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png
+Project: https://github.com/ImranR98/Obtainium
+License: GNU General Public License version 3
+Full license: assets/obtainium/LICENSE.txt
+Change: transparent outer padding trimmed for display.
+Badge usage: https://wiki.obtainium.imranr.dev/deep_links/#badging-your-project
+
+
 Aeri native interface icons
 
 BSD 3-Clause License

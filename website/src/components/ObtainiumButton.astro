@@ -1,0 +1,20 @@
+---
+import { obtainiumUrl } from '../data/release';
+---
+
+<a class="obtainium-link" href={obtainiumUrl} rel="noopener noreferrer">
+  <img src={`${import.meta.env.BASE_URL}assets/obtainium/badge.png`}
+    width="148" height="44" alt="Get it on Obtainium" decoding="async" />
+</a>
+
+<style>
+  .obtainium-link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 49px;
+    border-radius: 8px;
+  }
+  .obtainium-link img { width: 148px; height: auto; }
+  .obtainium-link:hover { filter: brightness(1.12); }
+</style>

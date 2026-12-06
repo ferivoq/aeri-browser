@@ -7,6 +7,15 @@ declare const __AERI_GITHUB_RELEASE__: {
 
 const { release: metadata, repository } = __AERI_GITHUB_RELEASE__;
 export const repositoryUrl = `https://github.com/${repository ?? 'ferivoq/aeri-browser'}`;
+const obtainiumConfig = {
+  id: 'org.aeribrowser',
+  url: repositoryUrl,
+  author: (repository ?? 'ferivoq/aeri-browser').split('/')[0],
+  name: 'Aeri Browser',
+};
+export const obtainiumUrl = `https://apps.obtainium.imranr.dev/redirect?${new URLSearchParams({
+  r: `obtainium://app/${encodeURIComponent(JSON.stringify(obtainiumConfig))}`,
+})}`;
 export const releasesConfigured = repository !== null;
 export const device = { architecture: 'ARM64', minAndroid: 10 };
 export const release = metadata && {

@@ -22,6 +22,8 @@ Use `AERI_RELEASE_TAG=v1.2.3` for a specific release. A named pre-release is lab
 
 `GITHUB_TOKEN` is optional for public repositories. A workflow token with read access to repository contents can avoid unauthenticated rate limits. The token is used only for the build-time GitHub API request. Release bodies are rendered as escaped text with their original line breaks. The release page also links to GitHub’s formatted notes.
 
+The homepage and release page also offer the official Obtainium badge. `ObtainiumButton.astro` uses the same configured GitHub repository as the release lookup and imports the public `org.aeribrowser` package into Obtainium. Its HTTPS redirect opens Obtainium when available and offers installation help otherwise. The badge is served locally, with its source and license in `public/THIRD_PARTY_NOTICES.txt`.
+
 ## Screenshot provenance
 
 The December 2026 gallery uses screenshots from a physical Android phone running Aeri. The hero shows the same page at the same scroll position with each bottom bar style.

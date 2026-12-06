@@ -149,7 +149,7 @@ code { font: .9em/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
 .introduction h1 span { display: block; color: var(--accent); }
 .hero-description { max-width: 35ch; margin-top: 26px; font-size: clamp(1.05rem, 1.65vw, 1.25rem); color: var(--muted); line-height: 1.52; }
 .download { margin-top: 26px; }
-.download-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.download-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .download-link {
   display: inline-flex;
   align-items: center;
@@ -319,13 +319,15 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
   .introduction h1 span { display: inline; }
   .hero-description { margin-top: 14px; }
   .download { margin-top: 16px; }
+  .download-actions { column-gap: 8px; }
+  .download-link { padding-inline: 10px; gap: 6px; font-size: .875rem; }
+  .download-link .ui-icon { width: 18px; height: 18px; }
   .download-platform { margin-top: 9px; }
   .screen-spread { height: clamp(235px, 67vw, 345px); }
 }
 @media (max-width: 355px) {
   .hero { padding-inline: 16px; }
   .hero .download-actions { gap: 4px; }
-  .download-link { padding-inline: 14px; }
   .appearance-word { display: none; }
   .appearance-toggle { min-width: 44px; }
 }
