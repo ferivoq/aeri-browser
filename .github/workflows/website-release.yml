@@ -3,12 +3,17 @@ name: Refresh website after a release
 on:
   release:
     types: [released, edited, unpublished, deleted]
+  # Older Aeri tags still run the original release-triggered deployment.
+  workflow_run:
+    workflows: [Release website]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
   refresh:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions:
       actions: write
