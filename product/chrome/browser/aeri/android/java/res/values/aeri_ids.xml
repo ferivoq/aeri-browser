@@ -4,6 +4,7 @@
     <item type="id" name="aeri_app_entry" />
     <item type="id" name="aeri_floating_bar" />
     <item type="id" name="aeri_context_menu_visibility_listener" />
+    <item type="id" name="aeri_download_location_content" />
     <item name="aeri_search_input" type="id" />
     <item name="aeri_search_pinned" type="id" />
     <item name="aeri_search_history" type="id" />

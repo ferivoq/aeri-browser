@@ -1,0 +1,75 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -4715,6 +4715,19 @@
+     disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  if (base::android::IsAeriBrowser() && features.is_script_initiated &&
++      blocked_content::ConsiderForPopupBlocking(disposition) &&
++      aeri::ShouldBlockScriptPopup(*web_contents, opener_top_level_frame_url,
++                                   opener_url, target_url,
++                                   profile->IsOffTheRecord()) &&
++      HostContentSettingsMapFactory::GetForProfile(profile)->GetContentSetting(
++          opener_top_level_frame_url, opener_top_level_frame_url,
++          ContentSettingsType::POPUPS) != CONTENT_SETTING_ALLOW) {
++    return false;
++  }
++#endif
++
+   const BlockedWindowParams blocked_params(
+       target_url, opener->GetGlobalFrameToken(), source_origin,
+       opener->GetSiteInstance(), referrer, frame_name, disposition, features,
+diff --git a/content/public/renderer/window_features_converter.cc b/content/public/renderer/window_features_converter.cc
+--- a/content/public/renderer/window_features_converter.cc
++++ b/content/public/renderer/window_features_converter.cc
+@@ -24,6 +24,7 @@
+   result->bounds.set_height(web_window_features.height);
+   result->has_height = web_window_features.height_set;
+   result->is_popup = web_window_features.is_popup;
++  result->is_script_initiated = web_window_features.is_script_initiated;
+   result->always_on_top = web_window_features.always_on_top;
+   result->is_split = web_window_features.is_split;
+   result->split_position = web_window_features.split_position;
+@@ -43,6 +44,7 @@
+   result.height = window_features.bounds.height();
+   result.height_set = window_features.has_height;
+   result.is_popup = window_features.is_popup;
++  result.is_script_initiated = window_features.is_script_initiated;
+   result.always_on_top = window_features.always_on_top;
+   result.is_split = window_features.is_split;
+   result.split_position = window_features.split_position;
+diff --git a/third_party/blink/public/mojom/window_features/window_features.mojom b/third_party/blink/public/mojom/window_features/window_features.mojom
+--- a/third_party/blink/public/mojom/window_features/window_features.mojom
++++ b/third_party/blink/public/mojom/window_features/window_features.mojom
+@@ -46,4 +46,7 @@
+     // the new content. Unset means the browser default. The browser may clamp
+     // this to a narrower range to keep both sides of the split usable.
+     uint8? split_size;
++
++    // Set for window.open(), distinct from a link with target="_blank".
++    bool is_script_initiated = false;
+ };
+diff --git a/third_party/blink/public/web/web_window_features.h b/third_party/blink/public/web/web_window_features.h
+--- a/third_party/blink/public/web/web_window_features.h
++++ b/third_party/blink/public/web/web_window_features.h
+@@ -57,6 +57,7 @@
+   mojom::SplitTabPosition split_position =
+       mojom::SplitTabPosition::kUnspecified;
+   std::optional<uint8_t> split_size;
++  bool is_script_initiated = false;
+ 
+   // The members above this line are transferred through mojo
+   // in the form of |struct WindowFeatures| defined in window_features.mojom,
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -2472,6 +2472,7 @@
+ 
+   WebWindowFeatures window_features =
+       GetWindowFeaturesFromString(features, entered_window);
++  window_features.is_script_initiated = true;
+ 
+   // In fenced frames, we should always use `noopener`.
+   if (GetFrame()->IsInFencedFrameTree()) {

@@ -1,0 +1,105 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -5878,6 +5878,9 @@
+     content::NavigationThrottleRegistry& registry) {
+ #if BUILDFLAG(IS_ANDROID)
+   AeriBrowserPageThrottle::MaybeAdd(registry);
++  if (base::android::IsAeriBrowser()) {
++    aeri::AddNavigationProtection(registry);
++  }
+ #endif
+   CreateAndAddChromeThrottlesForNavigation(registry);
+ }
+diff --git a/chrome/browser/ui/blocked_content/BUILD.gn b/chrome/browser/ui/blocked_content/BUILD.gn
+--- a/chrome/browser/ui/blocked_content/BUILD.gn
++++ b/chrome/browser/ui/blocked_content/BUILD.gn
+@@ -74,6 +74,7 @@
+     ]
+   } else {  # !is_android
+     deps += [
++      "//chrome/browser/aeri/android:adblock",
+       "//chrome/browser/ui/android/tab_model",
+       "//components/messages/android",
+       "//components/messages/android:feature_flags",
+diff --git a/chrome/browser/ui/blocked_content/tab_under_navigation_throttle.cc b/chrome/browser/ui/blocked_content/tab_under_navigation_throttle.cc
+--- a/chrome/browser/ui/blocked_content/tab_under_navigation_throttle.cc
++++ b/chrome/browser/ui/blocked_content/tab_under_navigation_throttle.cc
+@@ -36,6 +36,8 @@
+ #include "url/gurl.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
++#include "base/android/aeri_package.h"
++#include "chrome/browser/aeri/android/aeri_request_blocker.h"
+ #include "chrome/browser/android/framebust_intervention/framebust_blocked_delegate_android.h"
+ #else
+ #include "chrome/browser/ui/blocked_content/framebust_block_tab_helper.h"
+@@ -141,6 +143,22 @@
+   }
+ 
+   seen_tab_under_ = true;
++
++#if BUILDFLAG(IS_ANDROID)
++  if (base::android::IsAeriBrowser() && aeri::IsNavigationProtectionEnabled() &&
++      navigation_handle()->GetURL().SchemeIsHTTPOrHTTPS()) {
++    auto* contents = navigation_handle()->GetWebContents();
++    const GURL& source = contents->GetLastCommittedURL();
++    auto* settings = HostContentSettingsMapFactory::GetForProfile(
++        Profile::FromBrowserContext(contents->GetBrowserContext()));
++    if (source.SchemeIsHTTPOrHTTPS() &&
++        settings->GetContentSetting(source, source, ContentSettingsType::POPUPS) !=
++            CONTENT_SETTING_ALLOW) {
++      // Preserve the original background page when blocking a tab-under.
++      return content::NavigationThrottle::CANCEL_AND_IGNORE;
++    }
++  }
++#endif
+ 
+   LogTabUnderAttempt(navigation_handle());
+ 
+diff --git a/chrome/renderer/net/net_error_helper.cc b/chrome/renderer/net/net_error_helper.cc
+--- a/chrome/renderer/net/net_error_helper.cc
++++ b/chrome/renderer/net/net_error_helper.cc
+@@ -18,6 +18,7 @@
+ #include "base/metrics/histogram.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
+@@ -99,10 +100,15 @@
+       switches::kForceAppMode);
+ }
+ 
+-void SetAeriErrorPageStyle(LocalizedError::PageState& state) {
++void SetAeriErrorPageStyle(LocalizedError::PageState& state, int error_code) {
+ #if BUILDFLAG(IS_ANDROID)
+   if (base::android::IsAeriBrowser()) {
+     state.strings.Set("aeriErrorPage", true);
++    if (error_code == net::ERR_BLOCKED_BY_CLIENT) {
++      if (auto* message = state.strings.FindStringByDottedPath("summary.msg")) {
++        base::ReplaceSubstringsAfterOffset(message, 0, "Chromium", "Aeri");
++      }
++    }
+   }
+ #endif
+ }
+@@ -234,7 +240,7 @@
+         IsRunningInForcedAppMode(), RenderThread::Get()->GetLocale(),
+         IsExtensionExtendedErrorCode(error.extended_reason()),
+         &error_page_params_);
+-    SetAeriErrorPageStyle(page_state);
++    SetAeriErrorPageStyle(page_state, error.reason());
+   }
+   std::string template_html =
+       ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(
+@@ -261,7 +267,7 @@
+       IsRunningInForcedAppMode(), RenderThread::Get()->GetLocale(),
+       IsExtensionExtendedErrorCode(error.extended_reason()),
+       &error_page_params_);
+-  SetAeriErrorPageStyle(page_state);
++  SetAeriErrorPageStyle(page_state, error.reason());
+ 
+   std::string json = base::WriteJson(page_state.strings).value_or("");
+ 

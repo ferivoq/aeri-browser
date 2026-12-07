@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
-<resources>
-    <string name="aeri_dev_app_name" translatable="false">Aeri Dev</string>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="aeri_dev_app_name" translatable="false" tools:ignore="UnusedResources">Aeri Dev</string>
     <string name="aeri_passkeys">Passkeys</string>
     <string name="aeri_passkeys_detail">Use Bitwarden or another provider selected in Android settings.</string>
     <string name="aeri_passkeys_unsupported">Third-party passkey providers require Android 14 or later.</string>
@@ -233,14 +233,15 @@
     <string name="aeri_content_blocking">Ads and trackers</string>
     <string name="aeri_block_ads">Block ads and trackers</string>
     <string name="aeri_filter_lists">Filter lists</string>
+    <string name="aeri_filter_navigation_summary">Blocks listed ad requests, harmful addresses, and unwanted pop-ups. Also hides ads covered by site-specific filter rules.</string>
     <string name="aeri_filter_update">Update filter lists</string>
     <string name="aeri_filter_updating">Updating filter lists…</string>
     <string name="aeri_filter_partial_update">Some lists couldn’t update</string>
-    <string name="aeri_filter_no_rules">No network rules loaded</string>
+    <string name="aeri_filter_no_rules">No filter rules loaded</string>
     <string name="aeri_filter_off">Off</string>
     <plurals name="aeri_filter_rules">
-        <item quantity="one">%1$d network rule loaded</item>
-        <item quantity="other">%1$d network rules loaded</item>
+        <item quantity="one">%1$d filter rule loaded</item>
+        <item quantity="other">%1$d filter rules loaded</item>
     </plurals>
     <string name="aeri_filters_ublock">uBlock filters</string>
     <string name="aeri_filters_easylist">EasyList</string>
@@ -282,6 +283,8 @@
     <string name="aeri_close_link_menu">Close link menu</string>
     <string name="aeri_image_actions">Image actions</string>
     <string name="aeri_close_image_menu">Close image menu</string>
+    <string name="aeri_video_actions">Video actions</string>
+    <string name="aeri_close_video_menu">Close video menu</string>
 
     <string name="aeri_site_default">Default</string>
     <string name="aeri_site_allow">Allow</string>

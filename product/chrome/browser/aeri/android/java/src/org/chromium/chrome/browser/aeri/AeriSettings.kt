@@ -1097,6 +1097,7 @@ internal class AeriSettings(
         val refreshStatus = preference(overview, R.string.aeri_filter_update, icon = Icon.RELOAD,
             summary = "", click = { blocker.refresh() })
         preference(overview, R.string.aeri_zap_hidden_elements, Icon.BOLT) { open(Screen.HIDDEN_ELEMENTS) }
+        body.addView(message(R.string.aeri_filter_navigation_summary))
 
         body.addView(sectionTitle(R.string.aeri_filter_lists))
         val lists = group(body)

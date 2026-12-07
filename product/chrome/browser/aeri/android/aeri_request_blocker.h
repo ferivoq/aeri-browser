@@ -6,8 +6,12 @@
 
 #include <cstdint>
 
+class GURL;
+
 namespace content {
+class NavigationThrottleRegistry;
 class RenderFrameHost;
+class WebContents;
 }
 namespace network {
 class URLLoaderFactoryBuilder;
@@ -17,6 +21,17 @@ class Origin;
 }
 
 namespace aeri {
+
+// Checks main-document requests and redirect destinations.
+void AddNavigationProtection(content::NavigationThrottleRegistry& registry);
+bool IsNavigationProtectionEnabled();
+
+// Applies supported site-scoped popup filters to script-created windows.
+bool ShouldBlockScriptPopup(content::WebContents& contents,
+                            const GURL& top_level_url,
+                            const GURL& opener_url,
+                            const GURL& target_url,
+                            bool off_the_record);
 
 // Invoked for web subresources and child-frame navigation factories only.
 void AddRequestBlocker(network::URLLoaderFactoryBuilder& factory_builder,

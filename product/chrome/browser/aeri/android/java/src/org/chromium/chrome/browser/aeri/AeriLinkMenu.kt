@@ -29,17 +29,23 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import org.chromium.base.Callback
 
-/** Aeri's touch menu for links and images. The browser handles the selected action. */
+/** Aeri's touch menu for links and media. The browser handles the selected action. */
 internal class AeriLinkMenu(
     private val activity: Activity,
     title: String,
     url: String,
-    private val isImage: Boolean,
+    private val kind: Kind,
     groups: List<List<Action>>,
     onSelect: Callback<Int>,
     onShown: Runnable,
     onClosed: Runnable,
 ) {
+    enum class Kind(val icon: AeriUi.Icon?, val title: Int, val closeLabel: Int) {
+        LINK(null, R.string.aeri_link_actions, R.string.aeri_close_link_menu),
+        IMAGE(AeriUi.Icon.IMAGE, R.string.aeri_image_actions, R.string.aeri_close_image_menu),
+        VIDEO(AeriUi.Icon.FILM, R.string.aeri_video_actions, R.string.aeri_close_video_menu),
+    }
+
     fun interface VisibilityListener {
         fun onVisibilityChanged(menu: AeriLinkMenu, visible: Boolean)
     }
@@ -71,7 +77,7 @@ internal class AeriLinkMenu(
         background = AeriUi.surface(activity, AeriUi.GROUP, 12)
         clipToOutline = true
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        setImageDrawable(AeriUi.icon(activity, AeriUi.Icon.IMAGE))
+        kind.icon?.let { setImageDrawable(AeriUi.icon(activity, it)) }
         scaleType = ImageView.ScaleType.CENTER_INSIDE
     }
     private val root = FrameLayout(activity).apply {
@@ -89,7 +95,7 @@ internal class AeriLinkMenu(
             orientation = LinearLayout.VERTICAL
             addView(AeriUi.text(activity, 19f).apply {
                 text = title.ifBlank {
-                    activity.getString(if (isImage) R.string.aeri_image_actions else R.string.aeri_link_actions)
+                    activity.getString(kind.title)
                 }
                 setTypeface(typeface, Typeface.BOLD)
                 ellipsize = TextUtils.TruncateAt.END
@@ -107,12 +113,13 @@ internal class AeriLinkMenu(
         }
         val header = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
-            if (isImage) {
-                addView(thumbnail, LinearLayout.LayoutParams(dp(60), dp(50)).apply { marginEnd = dp(12) })
+            if (kind.icon != null) {
+                val image = kind == Kind.IMAGE
+                addView(thumbnail, LinearLayout.LayoutParams(dp(if (image) 60 else 44), dp(if (image) 50 else 44))
+                    .apply { marginEnd = dp(12) })
             }
             addView(caption, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            val closeLabel = if (isImage) R.string.aeri_close_image_menu else R.string.aeri_close_link_menu
-            addView(AeriUi.button(activity, AeriUi.Icon.CLOSE, closeLabel) { close() },
+            addView(AeriUi.button(activity, AeriUi.Icon.CLOSE, kind.closeLabel) { close() },
                 LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         body.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {

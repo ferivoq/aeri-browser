@@ -62,9 +62,7 @@ object AeriDownloadStyle {
     @JvmStatic
     fun banner(surface: View, title: TextView, description: TextView, action: TextView, close: ImageView) {
         val context = surface.context
-        surface.background = AeriUi.surface(context, AeriUi.SURFACE, 24).apply {
-            setStroke(AeriUi.dp(context, 1), AeriUi.color(context, AeriUi.GROUP))
-        }
+        surface.background = AeriUi.surface(context, AeriUi.SURFACE, 24)
         title.setTextColor(AeriUi.color(context, AeriUi.TEXT))
         title.textSize = 15f
         description.setTextColor(AeriUi.color(context, AeriUi.MUTED))
@@ -115,14 +113,14 @@ object AeriDownloadStyle {
         chip.setBorder(0, null)
     }
 
-    @JvmStatic fun row(view: View, title: TextView?, caption: TextView?, warning: Boolean) {
+    @JvmStatic fun row(view: View, title: TextView?, caption: TextView?) {
         val context = view.context
         view.background = AeriUi.ripple(context, AeriUi.GROUP, 16)
         title?.apply {
             setTextColor(AeriUi.color(context, AeriUi.TEXT))
             textSize = 16f
         }
-        if (!warning) caption?.let(::secondaryText)
+        caption?.let(::secondaryText)
     }
 
     @JvmStatic fun action(view: ImageView, filled: Boolean = false) {
@@ -134,12 +132,12 @@ object AeriDownloadStyle {
         val context = view.context
         view.progressDrawable = LayerDrawable(arrayOf(
             AeriUi.surface(context, AeriUi.FIELD, 4),
-            ClipDrawable(AeriUi.surface(context, AeriUi.MUTED, 4),
+            ClipDrawable(AeriUi.surface(context, AeriUi.accent(context), 4),
                 Gravity.START, ClipDrawable.HORIZONTAL),
         )).apply {
             setId(0, android.R.id.background)
             setId(1, android.R.id.progress)
         }
-        view.indeterminateTintList = ColorStateList.valueOf(AeriUi.color(context, AeriUi.MUTED))
+        view.indeterminateTintList = ColorStateList.valueOf(AeriUi.accent(context))
     }
 }

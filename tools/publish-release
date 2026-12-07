@@ -18,11 +18,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="Stable Aeri app version without the v prefix")
     parser.add_argument("apk", type=Path)
+    parser.add_argument("--x86-64", type=Path, help="Also verify and attach the native x86-64 APK")
     parser.add_argument("--draft", action="store_true", help="Upload a new draft after verification")
     args = parser.parse_args()
     if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", args.version):
         parser.error("Use a stable version such as 0.1.0.")
     verify(args.apk, args.version)
+    assets = [str(args.apk.resolve())]
+    if args.x86_64 is not None:
+        verify(args.x86_64, args.version, abi="x86_64")
+        assets.append(str(args.x86_64.resolve()))
     if args.draft:
         tag = f"v{args.version}"
         head = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
@@ -35,7 +40,7 @@ def main():
         if remote != head:
             raise ValueError("The tag on GitHub points to a different commit than the verified local tag.")
         notes = ROOT / "release-notes" / f"{tag}.md"
-        subprocess.run(["gh", "release", "create", tag, str(args.apk.resolve()),
+        subprocess.run(["gh", "release", "create", tag, *assets,
                         "--repo", f"github.com/{REPOSITORY}", "--verify-tag", "--draft",
                         "--title", f"Aeri {args.version}", "--notes-file", str(notes)], check=True)
 

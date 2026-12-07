@@ -16,8 +16,10 @@ import org.chromium.content_public.browser.WebContents;
 final class AeriAdBlockBridge {
     private AeriAdBlockBridge() {}
 
-    static void load(String[] paths, int[] categories, boolean keepPrevious, Callback<Integer> callback) {
-        AeriAdBlockBridgeJni.get().load(paths, categories, keepPrevious, callback);
+    static void load(
+            String[] paths, int[] categories, boolean enabled, boolean keepPrevious,
+            Callback<Integer> callback) {
+        AeriAdBlockBridgeJni.get().load(paths, categories, enabled, keepPrevious, callback);
     }
 
     static void setSiteOptions(String origin, boolean offTheRecord, int enabled) {
@@ -36,14 +38,20 @@ final class AeriAdBlockBridge {
         return AeriAdBlockBridgeJni.get().isBlockingPaused(contents);
     }
 
+    static String[] getAdSelectors(String pageUrl) {
+        return AeriAdBlockBridgeJni.get().getAdSelectors(pageUrl);
+    }
+
     @NativeMethods
     interface Natives {
         boolean canReloadWithoutBlocking(WebContents contents);
         boolean reloadWithoutBlocking(WebContents contents);
         boolean isBlockingPaused(WebContents contents);
+        String[] getAdSelectors(@JniType("std::string") String pageUrl);
         void load(
                 @JniType("std::vector<std::string>") String[] paths,
                 @JniType("std::vector<int32_t>") int[] categories,
+                boolean enabled,
                 boolean keepPrevious,
                 Callback<Integer> callback);
         void setSiteOptions(@JniType("std::string") String origin, boolean offTheRecord, int enabled);

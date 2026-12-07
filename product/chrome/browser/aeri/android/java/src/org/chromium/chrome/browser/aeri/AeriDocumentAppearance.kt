@@ -17,11 +17,13 @@ internal object AeriDocumentAppearance {
         context: Context,
         refresh: Boolean,
     ) = documentScript(origin, appearance, context, refresh, force = night || selectors.isNotEmpty() || hidden.isNotEmpty(), extra = """
-            const selectors = ${JSONArray(selectors)};
-            state.banners.replaceSync(selectors
-                .filter(selector => CSS.supports('selector(' + selector + ')'))
-                .map(selector => selector + '{display:none!important}')
-                .join('\n'));
+            const bannerCss = ${JSONObject.quote(selectors.distinct()
+                .filterNot { "/*" in it }
+                .joinToString("\n") { it + "{display:none!important}" })};
+            if (state.bannerCss !== bannerCss) {
+                state.banners.replaceSync(bannerCss);
+                state.bannerCss = bannerCss;
+            }
             state.hidden.replaceSync('');
             for (const selector of ${JSONArray(hidden)}) {
                 try {

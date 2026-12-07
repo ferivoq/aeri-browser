@@ -33,6 +33,7 @@ import '../styles/releases.css';
           <ObtainiumButton />
           <FdroidButton />
         </div>
+        {release.x86_64 && <p><a href={release.x86_64.download_url}>Download x86-64 APK</a> for Intel and AMD Android devices or emulators.</p>}
         <p><a href={release.release_url}>View release on GitHub</a></p>
       </div>
       <dl class="file-specs">
@@ -81,7 +82,12 @@ import '../styles/releases.css';
     <h2 id="checksum">Verify the download</h2>
     <div>
       <p>Compare your file’s SHA-256 checksum with this value.</p>
+      {release.x86_64 && <p>ARM64</p>}
       <p class="file-digest"><code>{release.sha256}</code></p>
+      {release.x86_64 && <>
+        <p>x86-64</p>
+        <p class="file-digest"><code>{release.x86_64.sha256}</code></p>
+      </>}
     </div>
   </section>}
   <section class="build-section" aria-labelledby="ai-details">

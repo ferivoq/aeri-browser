@@ -3,6 +3,7 @@
 
 package org.chromium.chrome.browser.aeri
 
+import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -19,7 +20,7 @@ import java.io.IOException
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-/** Release checks for the public ARM64 distribution. */
+/** Release checks for the public Android distribution. */
 internal object AeriUpdates {
     private const val REPOSITORY = "ferivoq/aeri-browser"
     private const val MAX_METADATA_BYTES = 512 * 1024
@@ -40,13 +41,22 @@ internal object AeriUpdates {
     )
     class RateLimited : IOException()
 
+    enum class Architecture(val abi: String, val filenameSuffix: String) {
+        ARM64("arm64-v8a", "arm64"),
+        X86_64("x86_64", "x86_64"),
+    }
+
+    private fun preferredArchitecture() = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+        Architecture.entries.firstOrNull { it.abi == abi }
+    }
+
     fun isStableVersion(version: String) = versionPattern.matches(version)
 
     @Suppress("DEPRECATION") // The int-flags overload works on Android 10 and 11.
     fun installedVersion(context: Context): String? {
         if (context.packageName != "org.aeribrowser" ||
             context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 ||
-            "arm64-v8a" !in Build.SUPPORTED_ABIS) return null
+            preferredArchitecture() == null) return null
         return context.packageManager.getPackageInfo(context.packageName, 0).versionName
             ?.takeIf(::isStableVersion)
     }
@@ -70,7 +80,8 @@ internal object AeriUpdates {
         return false
     }
 
-    fun parseRelease(json: JSONObject): Release {
+    @JvmOverloads
+    fun parseRelease(json: JSONObject, architecture: Architecture = Architecture.ARM64): Release {
         if (json.opt("draft") != false || json.opt("prerelease") != false) {
             throw JSONException("Expected a published stable release")
         }
@@ -78,7 +89,7 @@ internal object AeriUpdates {
         val version = tag.removePrefix("v")
         if (tag != "v$version" || !isStableVersion(version) || json.optString("published_at").isBlank() ||
             json.isNull("published_at")) throw JSONException("Invalid stable release")
-        val filename = "Aeri-$version-arm64.apk"
+        val filename = "Aeri-$version-${architecture.filenameSuffix}.apk"
         val url = "https://github.com/$REPOSITORY/releases/download/$tag/$filename"
         val assets = json.getJSONArray("assets")
         val notes = json.optString("body", "").lineSequence().map(String::trim).toList()
@@ -100,6 +111,7 @@ internal object AeriUpdates {
     }
 
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
+        val architecture = preferredArchitecture() ?: return@withContext null
         val connection = URL("https://api.github.com/repos/$REPOSITORY/releases/latest")
             .openConnection() as HttpsURLConnection
         try {
@@ -129,12 +141,13 @@ internal object AeriUpdates {
                     contents.write(buffer, 0, count)
                 }
             }
-            parseRelease(JSONObject(contents.toString("UTF-8")))
+            parseRelease(JSONObject(contents.toString("UTF-8")), architecture)
         } finally {
             connection.disconnect()
         }
     }
 
+    @SuppressLint("UseKtx") // Chromium's AndroidX dependency lacks the Core KTX extensions.
     suspend fun download(context: Context, release: Release): Boolean = withContext(Dispatchers.IO) {
         val manager = context.getSystemService(DownloadManager::class.java) ?: return@withContext false
         try {

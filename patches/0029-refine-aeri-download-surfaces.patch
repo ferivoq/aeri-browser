@@ -1,0 +1,344 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -481,7 +481,8 @@
+     }
+ 
+     private boolean areMandatoryFlowsCompleted(Profile profile) {
+-        return FirstRunStatus.getFirstRunFlowComplete()
++        // Aeri has its own setup flow and never runs Chrome's first-run experience.
++        return (AeriPopupStyle.enabled(mContext) || FirstRunStatus.getFirstRunFlowComplete())
+                 && !ForcedSigninStatusProvider.getForProfile(profile).isForcedSigninShowing();
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java
+@@ -184,7 +184,7 @@
+         mOnMenuClosed = onMenuClosed;
+ 
+         if (AeriPopupStyle.enabled(mActivity)
+-                && (params.isAnchor() || params.isImage())
++                && (params.isAnchor() || params.isImage() || params.isVideo())
+                 && !ContextMenuUtils.isMouseOrHighlightPopup(params)
+                 && showAeriLinkMenu(webContents, params, items, onItemClicked, onMenuShown)) {
+             return;
+@@ -511,11 +511,19 @@
+             if (!actions.isEmpty()) groups.add(actions);
+         }
+         if (groups.isEmpty()) return false;
+-        boolean image = params.isImage();
++        AeriLinkMenu.Kind kind = AeriLinkMenu.Kind.LINK;
++        if (params.isVideo()) {
++            kind = AeriLinkMenu.Kind.VIDEO;
++        } else if (params.isImage()) {
++            kind = AeriLinkMenu.Kind.IMAGE;
++        }
+         var url = params.isAnchor() ? params.getLinkUrl() : params.getSrcUrl();
+-        String title = image ? params.getTitleText() : params.getLinkText();
+-        if (image && title.trim().isEmpty() && !params.getSrcUrl().getHost().isEmpty()) {
+-            title = URLUtil.guessFileName(params.getSrcUrl().getSpec(), null, null);
++        String title = kind == AeriLinkMenu.Kind.LINK ? params.getLinkText() : params.getTitleText();
++        var source = params.getSrcUrl();
++        if (kind != AeriLinkMenu.Kind.LINK
++                && title.isBlank()
++                && !source.getHost().isEmpty()) {
++            title = URLUtil.guessFileName(source.getSpec(), null, null);
+         }
+         // Use the canonical destination and omit user credentials from the menu header.
+         var address = url.getHost().isEmpty()
+@@ -524,7 +532,7 @@
+                 mActivity,
+                 title,
+                 address,
+-                image,
++                kind,
+                 groups,
+                 onItemClicked,
+                 onMenuShown,
+@@ -536,7 +544,7 @@
+         mAeriLinkMenu = menu;
+         observeWebContents(webContents);
+         menu.show();
+-        if (image) {
++        if (kind == AeriLinkMenu.Kind.IMAGE) {
+             int size = mActivity.getResources().getDimensionPixelSize(
+                     R.dimen.context_menu_header_image_max_size);
+             mNativeDelegate.retrieveImageForContextMenu(size, size, menu::setImageThumbnail);
+@@ -582,10 +590,17 @@
+             return Icon.TABS;
+         }
+         if (id == R.id.contextmenu_share_link || id == R.id.contextmenu_share_image) return Icon.SHARE;
+-        if (id == R.id.contextmenu_save_link_as || id == R.id.contextmenu_save_image) return Icon.DOWNLOAD;
++        if (id == R.id.contextmenu_save_link_as
++                || id == R.id.contextmenu_save_image
++                || id == R.id.contextmenu_save_video
++                || id == R.id.contextmenu_download_video_frame) {
++            return Icon.DOWNLOAD;
++        }
++        if (id == R.id.contextmenu_picture_in_picture) return Icon.DESKTOP;
+         if (id == R.id.contextmenu_open_in_ephemeral_tab) return Icon.FIND;
+         if (id == R.id.contextmenu_open_image_in_ephemeral_tab) return Icon.IMAGE;
+-        if (id == R.id.contextmenu_copy_image || id == R.id.contextmenu_copy_link_address
++        if (id == R.id.contextmenu_copy_image || id == R.id.contextmenu_copy_video_frame
++                || id == R.id.contextmenu_copy_link_address
+                 || id == R.id.contextmenu_copy_link_text) return Icon.COPY;
+         if (id == R.id.contextmenu_search_by_image
+                 || id == R.id.contextmenu_search_image_with_google_lens) return Icon.SEARCH;
+diff --git a/chrome/browser/download/android/BUILD.gn b/chrome/browser/download/android/BUILD.gn
+--- a/chrome/browser/download/android/BUILD.gn
++++ b/chrome/browser/download/android/BUILD.gn
+@@ -109,6 +109,7 @@
+     "//base:base_java",
+     "//base:content_uri_utils_java",
+     "//build/android:build_java",
++    "//chrome/browser/aeri/android:java",
+     "//chrome/browser/flags:java",
+     "//chrome/browser/preferences:java",
+     "//chrome/browser/profiles/android:java",
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationCustomView.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationCustomView.java
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationCustomView.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationCustomView.java
+@@ -25,6 +25,7 @@
+ import org.chromium.base.Callback;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.download.DirectoryOption;
+ import org.chromium.chrome.browser.download.DownloadLocationDialogMetrics;
+ import org.chromium.chrome.browser.download.DownloadLocationDialogMetrics.DownloadLocationSuggestionEvent;
+@@ -75,6 +76,10 @@
+         mDialogType = dialogType;
+         mTotalBytes = totalBytes;
+         mOnClickedCallback = onClickedCallback;
++        if (AeriPopupStyle.enabled(getContext())) {
++            AeriPopupStyle.prepareDownloadLocation(this, mTitle, mSubtitleView, mFileName,
++                    mFileLocation);
++        }
+     }
+ 
+     void setTitle(CharSequence title) {
+@@ -189,7 +194,9 @@
+ 
+         mLocationAvailableSpace.setText(locationAvailableSpaceText);
+         mLocationAvailableSpace.setTextColor(textColor);
+-        DrawableCompat.setTint(mFileLocation.getBackground().mutate(), barColor);
++        if (!AeriPopupStyle.enabled(getContext())) {
++            DrawableCompat.setTint(mFileLocation.getBackground().mutate(), barColor);
++        }
+     }
+ 
+     /** Sets the adapter and selection for the file location spinner. */
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/dialogs/DownloadLocationDialogCoordinator.java
+@@ -15,9 +15,12 @@
+ import android.view.View;
+ import android.widget.AdapterView;
+ 
++import androidx.activity.ComponentDialog;
++
+ import org.chromium.build.annotations.Initializer;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.download.DirectoryOption;
+ import org.chromium.chrome.browser.download.DownloadDialogBridge;
+ import org.chromium.chrome.browser.download.DownloadDirectoryProvider;
+@@ -56,6 +59,16 @@
+             mPropertyModelChangeProcessor;
+     private @Nullable DownloadLocationCustomView mCustomView;
+     private @Nullable ModalDialogManager mModalDialogManager;
++    private final ModalDialogManager.ModalDialogManagerObserver mAeriWindowStyler =
++            new ModalDialogManager.ModalDialogManagerObserver() {
++                @Override
++                public void onDialogCreated(
++                        PropertyModel model, @Nullable ComponentDialog dialog) {
++                    if (model == mDialogModel && dialog != null) {
++                        AeriPopupStyle.styleDownloadLocationWindow(dialog);
++                    }
++                }
++            };
+ 
+     private long mTotalBytes;
+     private @DownloadLocationDialogType int mDialogType;
+@@ -162,6 +175,9 @@
+     // Drop references to per-dialog activity-scoped objects so the (long-lived) coordinator
+     // does not keep them alive after a dialog is dismissed.
+     private void resetDialogState() {
++        if (mModalDialogManager != null) {
++            mModalDialogManager.removeObserver(mAeriWindowStyler);
++        }
+         mContext = null;
+         mModalDialogManager = null;
+         mSuggestedPath = null;
+@@ -256,6 +272,11 @@
+                                 UiUtils.PROMPT_INPUT_PROTECTION_SHORT_DELAY_MS)
+                         .build();
+ 
++        if (AeriPopupStyle.enabled(mContext)) {
++            mDialogModel.set(ModalDialogProperties.CANCEL_ON_TOUCH_OUTSIDE, true);
++            mDialogModel.set(ModalDialogProperties.EDGE_ALIGNED, true);
++            mModalDialogManager.addObserver(mAeriWindowStyler);
++        }
+         mModalDialogManager.showDialog(mDialogModel, ModalDialogManager.ModalDialogType.APP);
+     }
+ 
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadDirectoryAdapter.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadDirectoryAdapter.java
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadDirectoryAdapter.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadDirectoryAdapter.java
+@@ -15,6 +15,7 @@
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.aeri.AeriPopupStyle;
+ import org.chromium.chrome.browser.download.DirectoryOption;
+ import org.chromium.chrome.browser.download.DownloadDirectoryProvider;
+ import org.chromium.chrome.browser.download.R;
+@@ -111,6 +112,9 @@
+ 
+         TextView titleText = view.findViewById(R.id.title);
+         titleText.setText(directoryOption.name);
++        if (AeriPopupStyle.enabled(mContext)) {
++            titleText.setTextColor(AeriPopupStyle.foreground(mContext));
++        }
+ 
+         // ModalDialogView may do a measure pass on the view hierarchy to limit the layout inside
+         // certain area, where LayoutParams cannot be null.
+@@ -141,6 +145,13 @@
+         titleText.setText(directoryOption.name);
+         titleText.setEnabled(enabled);
+         summaryText.setEnabled(enabled);
++        if (AeriPopupStyle.enabled(mContext)) {
++            titleText.setTextColor(
++                    enabled
++                            ? AeriPopupStyle.foreground(mContext)
++                            : AeriPopupStyle.secondary(mContext));
++            summaryText.setTextColor(AeriPopupStyle.secondary(mContext));
++        }
+         if (enabled) {
+             summaryText.setText(
+                     StringUtils.getAvailableBytesForUi(mContext, directoryOption.availableSpace));
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/DateOrderedListView.java
+@@ -12,6 +12,7 @@
+ import android.graphics.Rect;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.ImageView;
+ import android.widget.TextView;
+ 
+ import androidx.core.view.ViewCompat;
+@@ -149,9 +150,12 @@
+                             if (holder instanceof GenericViewHolder
+                                     || holder instanceof InProgressGenericViewHolder) {
+                                 var row = holder.itemView;
+-                                AeriDownloadStyle.row(row, row.findViewById(R.id.title),
+-                                        row.findViewById(R.id.caption),
+-                                        holder instanceof GenericViewHolder);
++                                AeriDownloadStyle.row(
++                                        row,
++                                        row.findViewById(R.id.title),
++                                        row.findViewById(R.id.caption));
++                                var more = row.<ImageView>findViewById(R.id.more);
++                                if (more != null) AeriDownloadStyle.action(more, false);
+                             }
+                             if (holder instanceof InProgressViewHolder progressHolder) {
+                                 progressHolder.enableAeriStyle();
+diff --git a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/ListUtils.java b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/ListUtils.java
+--- a/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/ListUtils.java
++++ b/chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/home/list/ListUtils.java
+@@ -154,7 +154,7 @@
+                             || offlineItem.item.state == OfflineItemState.PENDING
+                             || offlineItem.item.state == OfflineItemState.FAILED;
+ 
+-            if (config.useGenericViewTypes) {
++            if (config.useAeriStyle || config.useGenericViewTypes) {
+                 return inProgress ? ViewType.IN_PROGRESS : ViewType.GENERIC;
+             }
+ 
+diff --git a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/AppModalPresenter.java b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/AppModalPresenter.java
+--- a/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/AppModalPresenter.java
++++ b/components/browser_ui/modaldialog/android/java/src/org/chromium/components/browser_ui/modaldialog/AppModalPresenter.java
+@@ -150,7 +150,9 @@
+                 == ModalDialogProperties.ButtonStyles.PRIMARY_OUTLINE_NEGATIVE_FILLED) {
+             buttonIndex = 2;
+         }
+-        mDialog = new ComponentDialog(mContext, styles[buttonIndex][dialogIndex]);
++        boolean edgeAligned = model.containsKeyEqualTo(ModalDialogProperties.EDGE_ALIGNED, true);
++        // A floating window cannot draw underneath Android's navigation bar.
++        mDialog = new ComponentDialog(mContext, styles[buttonIndex][edgeAligned ? 1 : dialogIndex]);
+         if (mIsEdgeToEdgeEverywhereEnabled) {
+             drawDialogWindowEdgeToEdge();
+         }
+@@ -196,6 +198,10 @@
+ 
+         mModelChangeProcessor =
+                 PropertyModelChangeProcessor.create(mModel, mDialogView, new ViewBinder());
++        if (edgeAligned) {
++            mDialogView.setIgnoreConstraints(
++                    /* ignoreWidthConstraints= */ true, /* ignoreHeightConstraint= */ false);
++        }
+         // setContentView() can trigger using LayoutInflater, which may read from disk.
+         try (StrictModeContext ignored = StrictModeContext.allowDiskReads()) {
+             FrameLayout.LayoutParams params =
+@@ -298,7 +304,10 @@
+         if (mDialog != null) {
+             Window window = mDialog.getWindow();
+             if (window != null) {
+-                WindowCompat.setDecorFitsSystemWindows(window, !isEdgeToEdgeActive());
++                boolean edgeAligned =
++                        mModel != null
++                                && mModel.containsKeyEqualTo(ModalDialogProperties.EDGE_ALIGNED, true);
++                WindowCompat.setDecorFitsSystemWindows(window, !edgeAligned && !isEdgeToEdgeActive());
+             }
+         }
+     }
+@@ -337,13 +346,18 @@
+                     mContext.getResources()
+                             .getDimensionPixelSize(R.dimen.modal_dialog_view_external_margin);
+         }
+-        int horizontalMargin = mFixedMargin;
+-        int verticalMargin =
+-                ModalDialogFeatureMap.isLargeFormFactorUiEnabled(mContext)
+-                        ? mContext.getResources()
+-                                .getDimensionPixelSize(
+-                                        R.dimen.modal_dialog_view_vertical_margin_lff)
+-                        : mFixedMargin;
++        boolean edgeAligned = mModel.containsKeyEqualTo(ModalDialogProperties.EDGE_ALIGNED, true);
++        int horizontalMargin = 0;
++        int verticalMargin = 0;
++        if (!edgeAligned) {
++            horizontalMargin = mFixedMargin;
++            verticalMargin =
++                    ModalDialogFeatureMap.isLargeFormFactorUiEnabled(mContext)
++                            ? mContext.getResources()
++                                    .getDimensionPixelSize(
++                                            R.dimen.modal_dialog_view_vertical_margin_lff)
++                            : mFixedMargin;
++        }
+ 
+         // Recalculate the margins to account for system insets if applicable.
+         if (mInsetObserver != null && isEdgeToEdgeActive()) {
+diff --git a/ui/android/java/src/org/chromium/ui/modaldialog/ModalDialogProperties.java b/ui/android/java/src/org/chromium/ui/modaldialog/ModalDialogProperties.java
+--- a/ui/android/java/src/org/chromium/ui/modaldialog/ModalDialogProperties.java
++++ b/ui/android/java/src/org/chromium/ui/modaldialog/ModalDialogProperties.java
+@@ -369,6 +369,9 @@
+      */
+     public static final WritableBooleanPropertyKey TAB_MODAL_DIALOG_CANCEL_ON_ESCAPE =
+             new WritableBooleanPropertyKey();
++
++    /** Whether the app dialog should omit its default outer margins. */
++    public static final WritableBooleanPropertyKey EDGE_ALIGNED = new WritableBooleanPropertyKey();
+ 
+     /** The minimum horizontal margin used by the dialog relative to the window. */
+     public static final WritableIntPropertyKey HORIZONTAL_MARGIN = new WritableIntPropertyKey();
+@@ -436,6 +439,7 @@
+                 APP_MODAL_DIALOG_BACK_PRESS_HANDLER,
+                 BUTTON_TAP_PROTECTION_PERIOD_MS,
+                 TAB_MODAL_DIALOG_CANCEL_ON_ESCAPE,
++                EDGE_ALIGNED,
+                 HORIZONTAL_MARGIN,
+                 VERTICAL_MARGIN,
+                 PADDING,

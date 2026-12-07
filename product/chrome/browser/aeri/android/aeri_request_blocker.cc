@@ -3,6 +3,7 @@
 
 #include "chrome/browser/aeri/android/aeri_request_blocker.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -16,6 +17,7 @@
 #include "base/android/jni_array.h"
 #include "base/android/jni_string.h"
 #include "base/containers/flat_map.h"
+#include "base/containers/flat_set.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -34,6 +36,8 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
@@ -42,6 +46,7 @@
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/bindings/self_owned_receiver.h"
 #include "net/base/net_errors.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/url_request/redirect_info.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/self_deleting_url_loader_factory.h"
@@ -61,6 +66,7 @@ namespace {
 
 namespace filter = subresource_filter;
 namespace rules = url_pattern_index::proto;
+namespace domains = net::registry_controlled_domains;
 using Destination = network::mojom::RequestDestination;
 
 constexpr int kAds = 1;
@@ -71,19 +77,292 @@ constexpr int kDefaultSiteOptions = kAds | kTrackers;
 constexpr std::array<int, 4> kCategories = {kAds, kTrackers, kCookieNotices,
                                            kHarmful};
 constexpr size_t kMaxListBytes = 20 * 1024 * 1024;
+constexpr size_t kMaxAdSelectors = 512;
 
-struct Ruleset {
+class Ruleset {
+ public:
   explicit Ruleset(base::span<const uint8_t> indexed)
-      : bytes(indexed.begin(), indexed.end()), matcher(bytes) {}
+      : bytes_(indexed.begin(), indexed.end()) {}
 
-  std::vector<uint8_t> bytes;
-  filter::IndexedRulesetMatcher matcher;
+  const filter::IndexedRulesetMatcher& matcher() const {
+    // The style matcher caches per-origin data on its creating sequence.
+    // Bind it on the browser sequence after the worker publishes the bytes.
+    if (!matcher_) {
+      matcher_.emplace(bytes_);
+    }
+    return *matcher_;
+  }
+
+ private:
+  std::vector<uint8_t> bytes_;
+  mutable std::optional<filter::IndexedRulesetMatcher> matcher_;
+};
+
+enum PopupScriptlet : uint8_t {
+  kAbortOnOpen = 1 << 0,
+  kPreventWindowOpen = 1 << 1,
+  kAllPopupScriptlets = kAbortOnOpen | kPreventWindowOpen,
+};
+
+struct PopupRule {
+  std::vector<std::string> included;
+  std::vector<std::string> excluded;
+  uint8_t scriptlets;
+  bool exception;
 };
 
 struct Rulesets {
   std::array<std::unique_ptr<Ruleset>, kCategories.size()> categories;
+  std::unique_ptr<Ruleset> documents;
+  std::unique_ptr<Ruleset> popup_destinations;
+  std::unique_ptr<Ruleset> cosmetic_exceptions;
+  std::vector<PopupRule> popups;
   int count = 0;
 };
+
+std::optional<PopupRule> ReadPopupRule(std::string_view line) {
+  constexpr std::string_view kRuleMarker = "##+js(";
+  constexpr std::string_view kExceptionMarker = "#@#+js(";
+  const bool exception = line.contains(kExceptionMarker);
+  const auto marker = exception ? kExceptionMarker : kRuleMarker;
+  const size_t marker_position = line.find(marker);
+  if (marker_position == std::string_view::npos || !line.ends_with(')')) {
+    return std::nullopt;
+  }
+
+  auto call = line.substr(marker_position + marker.size());
+  call.remove_suffix(1);
+  auto [name, argument] = base::SplitStringOnce(call, ',').value_or(
+      std::pair(call, std::string_view()));
+  name = base::TrimWhitespaceASCII(name, base::TRIM_ALL);
+  argument = base::TrimWhitespaceASCII(argument, base::TRIM_ALL);
+
+  uint8_t scriptlets;
+  if ((name == "aopr" || name == "abort-on-property-read") &&
+      (argument == "open" || argument == "window.open")) {
+    scriptlets = kAbortOnOpen;
+  } else if ((name == "nowoif" || name == "no-window-open-if" ||
+              name == "prevent-window-open") &&
+             argument.empty()) {
+    scriptlets = kPreventWindowOpen;
+  } else if (exception && call.empty()) {
+    scriptlets = kAllPopupScriptlets;
+  } else {
+    // The list selects a native behavior. It never supplies executable code.
+    return std::nullopt;
+  }
+
+  PopupRule rule{{}, {}, scriptlets, exception};
+  for (auto scope : base::SplitStringPiece(line.substr(0, marker_position), ",",
+                                           base::TRIM_WHITESPACE,
+                                           base::SPLIT_WANT_NONEMPTY)) {
+    const bool excluded = scope.starts_with('~');
+    if (excluded) {
+      scope.remove_prefix(1);
+    }
+    const auto domain =
+        scope.ends_with(".*") ? scope.substr(0, scope.size() - 2) : scope;
+    if (domain.empty() || domain.starts_with('.') || domain.ends_with('.') ||
+        domain.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+            std::string_view::npos) {
+      return std::nullopt;
+    }
+    auto& scopes = excluded ? rule.excluded : rule.included;
+    scopes.push_back(base::ToLowerASCII(scope));
+  }
+  // A downloaded rule must name sites explicitly before it can affect them.
+  if (rule.included.empty()) {
+    return std::nullopt;
+  }
+  return rule;
+}
+
+bool MatchesPopupRules(const GURL& url, const std::vector<PopupRule>& rules) {
+  if (rules.empty() || !url.SchemeIsHTTPOrHTTPS() || !url.has_host()) {
+    return false;
+  }
+  auto host = url.host();
+  const auto registry =
+      domains::GetRegistry(url, domains::INCLUDE_UNKNOWN_REGISTRIES,
+                           domains::EXCLUDE_PRIVATE_REGISTRIES)
+          .value_or(std::string_view());
+  const auto entity = !registry.empty() && registry.size() < host.size()
+                          ? host.substr(0, host.size() - registry.size() - 1)
+                          : std::string_view();
+  if (host.ends_with('.')) {
+    host.remove_suffix(1);
+  }
+  const auto matches = [host, entity](std::string_view scope) {
+    auto value = host;
+    if (scope.ends_with(".*")) {
+      scope.remove_suffix(2);
+      value = entity;
+    }
+    return value == scope ||
+           (value.size() > scope.size() && value.ends_with(scope) &&
+            value[value.size() - scope.size() - 1] == '.');
+  };
+
+  uint8_t blocked = 0;
+  uint8_t excepted = 0;
+  for (const auto& rule : rules) {
+    if (std::ranges::any_of(rule.included, matches) &&
+        !std::ranges::any_of(rule.excluded, matches)) {
+      (rule.exception ? excepted : blocked) |= rule.scriptlets;
+    }
+  }
+  return (blocked & ~excepted) != 0;
+}
+
+struct DocumentRule {
+  std::string pattern;
+  bool disabled;
+};
+
+std::optional<DocumentRule> ReadDocumentRule(std::string_view line) {
+  const bool exception = line.starts_with("@@");
+  if (exception) {
+    line.remove_prefix(2);
+  }
+  auto [pattern, options] = base::SplitStringOnce(line, '$').value_or(
+      std::pair(line, std::string_view()));
+  bool document = false;
+  bool disabled = false;
+  bool match_case = false;
+  for (auto option : base::SplitStringPiece(options, ",", base::KEEP_WHITESPACE,
+                                            base::SPLIT_WANT_NONEMPTY)) {
+    if (option == "doc" || option == "document" || option == "all") {
+      document = true;
+    } else if (option == "badfilter") {
+      disabled = true;
+    } else if (option == "match-case") {
+      match_case = true;
+    } else {
+      // Dropping a restriction would broaden the block.
+      return std::nullopt;
+    }
+  }
+
+  const bool host_anchored = pattern.starts_with("||");
+  if (!host_anchored && !pattern.starts_with("|https://") &&
+      !pattern.starts_with("|http://")) {
+    return std::nullopt;
+  }
+  const auto address =
+      pattern.substr(host_anchored ? 2 : pattern.find("://") + 3);
+  const size_t host_end = address.find_first_of("^/:|?#*");
+  const auto host = address.substr(0, host_end);
+  if (host_end == std::string_view::npos || address[host_end] == '*' ||
+      !host.contains('.') ||
+      host.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+          std::string_view::npos) {
+    return std::nullopt;
+  }
+  // A bare hostname filter has strict blocking semantics. Longer patterns
+  // need an explicit document option.
+  if (!document && (!host_anchored || address.substr(host_end) != "^")) {
+    return std::nullopt;
+  }
+  if (!document && match_case) {
+    return std::nullopt;
+  }
+
+  std::string normalized(exception ? "@@" : "");
+  normalized.append(pattern);
+  if (match_case) {
+    normalized.append("$match-case");
+  }
+  return DocumentRule{std::move(normalized), disabled};
+}
+
+bool IsLiteralDomain(std::string_view domain) {
+  return domain.contains('.') && !domain.starts_with('.') &&
+         !domain.ends_with('.') &&
+         domain.find_first_not_of(
+             "abcdefghijklmnopqrstuvwxyz"
+             "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") ==
+             std::string_view::npos;
+}
+
+std::optional<std::string> NormalizeNetworkOptions(std::string_view line) {
+  const auto parts = base::RSplitStringOnce(line, '$');
+  if (!parts || parts->second.empty() || line.ends_with('/')) {
+    return std::nullopt;
+  }
+  std::string normalized(parts->first);
+  normalized.push_back('$');
+  bool changed = false;
+  std::string_view separator;
+  for (auto option : base::SplitStringPiece(
+           parts->second, ",", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL)) {
+    normalized.append(separator);
+    separator = ",";
+    auto name = option;
+    bool negated = name.starts_with('~');
+    if (negated) {
+      name.remove_prefix(1);
+    }
+
+    if (name.starts_with("from=") || name.starts_with("domain=")) {
+      const auto list = name.substr(name.find('=') + 1);
+      if (negated || !std::ranges::all_of(base::SplitStringPiece(
+                                              list, "|", base::KEEP_WHITESPACE,
+                                              base::SPLIT_WANT_ALL),
+                                          [](auto scope) {
+                                            if (scope.starts_with('~')) {
+                                              scope.remove_prefix(1);
+                                            }
+                                            return IsLiteralDomain(scope);
+                                          })) {
+        return std::nullopt;
+      }
+      normalized.append("domain=").append(list);
+      changed |= name.starts_with("from=");
+      continue;
+    }
+
+    std::string_view replacement;
+    if (name == "3p") {
+      replacement = "third-party";
+    } else if (name == "1p" || name == "first-party") {
+      replacement = "third-party";
+      negated = !negated;
+    } else if (name == "xhr") {
+      replacement = "xmlhttprequest";
+    } else if (name == "css") {
+      replacement = "stylesheet";
+    } else if (name == "frame") {
+      replacement = "subdocument";
+    } else if (name == "doc") {
+      replacement = "document";
+    } else if (name == "ehide") {
+      replacement = "elemhide";
+    }
+    if (replacement.empty()) {
+      normalized.append(option);
+    } else {
+      changed = true;
+      if (negated) {
+        normalized.push_back('~');
+      }
+      normalized.append(replacement);
+    }
+  }
+  return changed ? std::optional<std::string>(std::move(normalized))
+                 : std::nullopt;
+}
+
+bool IsSiteAdSelector(const filter::StyleRule& style) {
+  const auto& selector = style.selector;
+  return !style.domains.empty() &&
+         std::ranges::all_of(style.domains, IsLiteralDomain) &&
+         selector.size() <= 400 && !selector.starts_with('+') &&
+         !selector.starts_with('@') && !selector.starts_with('^') &&
+         !selector.contains("/*") &&
+         selector.find_first_of("{};\\") == std::string::npos;
+}
 
 Rulesets IndexLists(const std::vector<std::string>& paths,
                    const std::vector<int32_t>& categories) {
@@ -92,6 +371,12 @@ Rulesets IndexLists(const std::vector<std::string>& paths,
       filter::RulesetIndexer(0), filter::RulesetIndexer(0),
       filter::RulesetIndexer(0), filter::RulesetIndexer(0)};
   std::array<bool, kCategories.size()> indexed = {};
+  filter::RulesetIndexer popup_destinations(0);
+  bool indexed_popups = false;
+  filter::RulesetIndexer cosmetic_exceptions(0);
+  bool indexed_cosmetic_exceptions = false;
+  std::vector<std::string> document_rules;
+  base::flat_set<std::string> disabled_document_rules;
   Rulesets result;
   for (size_t file = 0; file < paths.size(); ++file) {
     const auto& path = paths[file];
@@ -114,6 +399,14 @@ Rulesets IndexLists(const std::vector<std::string>& paths,
         continue;
       }
 
+      if (categories[file] & kAds) {
+        if (auto popup = ReadPopupRule(line)) {
+          result.popups.push_back(std::move(*popup));
+          ++result.count;
+          continue;
+        }
+      }
+
       std::string hosts_rule;
       if (line.starts_with("127.0.0.1 ") || line.starts_with("0.0.0.0 ") ||
           line.starts_with("127.0.0.1\t") || line.starts_with("0.0.0.0\t")) {
@@ -128,11 +421,62 @@ Rulesets IndexLists(const std::vector<std::string>& paths,
         hosts_rule = "||" + std::string(domains[1]) + "^";
         line = hosts_rule;
       }
-      if (parser.Parse(line) != rules::RULE_TYPE_URL) {
+      if (categories[file] & kHarmful) {
+        if (auto document = ReadDocumentRule(line)) {
+          if (document->disabled) {
+            disabled_document_rules.insert(std::move(document->pattern));
+          } else {
+            document_rules.push_back(std::move(document->pattern));
+          }
+        }
+      }
+      const auto type = parser.Parse(line);
+      if (type == rules::RULE_TYPE_STYLE) {
+        const auto& style = parser.style_rule();
+        if ((categories[file] & kAds) && IsSiteAdSelector(style) &&
+            indexers.front().AddStyleRuleFromProto(style.ToProtobuf())) {
+          indexed.front() = true;
+          ++result.count;
+        }
         continue;
       }
-      const auto rule = parser.url_rule().ToProtobuf();
+      if (type != rules::RULE_TYPE_URL) {
+        const auto normalized = NormalizeNetworkOptions(line);
+        if (!normalized || parser.Parse(*normalized) != rules::RULE_TYPE_URL) {
+          continue;
+        }
+      }
+      auto rule = parser.url_rule().ToProtobuf();
       bool added = false;
+      if ((categories[file] & kAds) &&
+          (rule.activation_types() & rules::ACTIVATION_TYPE_ELEMHIDE)) {
+        auto exception = rule;
+        // The index has no ELEMHIDE activation type. Keep these exceptions
+        // in a dedicated document index so they cannot disable requests.
+        exception.set_activation_types(rules::ACTIVATION_TYPE_DOCUMENT);
+        exception.set_element_types(rules::ELEMENT_TYPE_UNSPECIFIED);
+        added = cosmetic_exceptions.AddUrlRule(exception);
+        indexed_cosmetic_exceptions |= added;
+        rule.set_activation_types(rule.activation_types() &
+                                  ~rules::ACTIVATION_TYPE_ELEMHIDE);
+      }
+      if ((categories[file] & kAds) &&
+          (rule.element_types() & rules::ELEMENT_TYPE_POPUP)) {
+        auto popup_rule = rule;
+        // Chromium parses POPUP but omits it from the network index. Only
+        // explicit popup rules enter this separate index as synthetic OTHER.
+        popup_rule.set_element_types(rules::ELEMENT_TYPE_OTHER);
+        popup_rule.set_activation_types(rules::ACTIVATION_TYPE_UNSPECIFIED);
+        const bool added_popup = popup_destinations.AddUrlRule(popup_rule);
+        indexed_popups |= added_popup;
+        added |= added_popup;
+        rule.set_element_types(rule.element_types() &
+                               ~rules::ELEMENT_TYPE_POPUP);
+      }
+      if (!rule.element_types() && !rule.activation_types()) {
+        result.count += added;
+        continue;
+      }
       for (size_t category = 0; category < kCategories.size(); ++category) {
         if ((categories[file] & kCategories[category]) &&
             indexers[category].AddUrlRule(rule)) {
@@ -153,6 +497,30 @@ Rulesets IndexLists(const std::vector<std::string>& paths,
     indexer.Finish();
     result.categories[category] = std::make_unique<Ruleset>(indexer.data());
   }
+  if (indexed_popups) {
+    popup_destinations.Finish();
+    result.popup_destinations =
+        std::make_unique<Ruleset>(popup_destinations.data());
+  }
+  if (indexed_cosmetic_exceptions) {
+    cosmetic_exceptions.Finish();
+    result.cosmetic_exceptions =
+        std::make_unique<Ruleset>(cosmetic_exceptions.data());
+  }
+  filter::RulesetIndexer documents(0);
+  bool indexed_documents = false;
+  for (const auto& pattern : document_rules) {
+    if (!disabled_document_rules.contains(pattern) &&
+        parser.Parse(pattern) == rules::RULE_TYPE_URL &&
+        documents.AddUrlRule(parser.url_rule().ToProtobuf())) {
+      indexed_documents = true;
+      ++result.count;
+    }
+  }
+  if (indexed_documents) {
+    documents.Finish();
+    result.documents = std::make_unique<Ruleset>(documents.data());
+  }
   return result;
 }
 
@@ -160,6 +528,7 @@ Rulesets IndexLists(const std::vector<std::string>& paths,
 // sequence. The worker returns a complete replacement snapshot.
 struct State {
   uint64_t generation = 0;
+  bool navigation_protection_enabled = false;
   Rulesets rules;
   base::flat_map<url::Origin, int> site_options;
   base::flat_map<url::Origin, int> private_site_options;
@@ -169,6 +538,35 @@ State& GetState() {
   static base::NoDestructor<State> state;
   return *state;
 }
+
+class HarmfulSiteThrottle final : public content::NavigationThrottle {
+ public:
+  explicit HarmfulSiteThrottle(content::NavigationThrottleRegistry& registry)
+      : NavigationThrottle(registry) {}
+
+  ThrottleCheckResult WillStartRequest() override { return CheckDestination(); }
+  ThrottleCheckResult WillRedirectRequest() override {
+    return CheckDestination();
+  }
+  const char* GetNameForLogging() override { return "AeriHarmfulSiteThrottle"; }
+
+ private:
+  ThrottleCheckResult CheckDestination() {
+    const GURL& url = navigation_handle()->GetURL();
+    const auto& documents = GetState().rules.documents;
+    if (!documents || !url.SchemeIsHTTPOrHTTPS()) {
+      return PROCEED;
+    }
+    // This index contains only document rules. OTHER is the matcher's
+    // synthetic resource type here, since it has no top-level document type.
+    return documents->matcher().GetLoadPolicyForResourceLoad(
+               url, filter::FirstPartyOrigin(url::Origin::Create(url)),
+               rules::ELEMENT_TYPE_OTHER, false,
+               nullptr) == filter::LoadPolicy::DISALLOW
+               ? BLOCK_REQUEST
+               : PROCEED;
+  }
+};
 
 rules::ElementType ElementType(const network::ResourceRequest& request,
                                bool subframe_navigation) {
@@ -326,7 +724,7 @@ bool ShouldBlock(const GURL& url,
     if (!(enabled & kCategories[category]) || !ruleset) {
       continue;
     }
-    const auto& matcher = ruleset->matcher;
+    const auto& matcher = ruleset->matcher();
     const GURL document = party.origin().GetURL();
     if (matcher.ShouldDisableFilteringForDocument(
             document, party.origin(), rules::ACTIVATION_TYPE_DOCUMENT)) {
@@ -472,6 +870,58 @@ class RequestBlockerFactory final : public network::SelfDeletingURLLoaderFactory
 
 }  // namespace
 
+void AddNavigationProtection(content::NavigationThrottleRegistry& registry) {
+  if (registry.GetNavigationHandle().IsInMainFrame()) {
+    registry.AddThrottle(std::make_unique<HarmfulSiteThrottle>(registry));
+  }
+}
+
+bool IsNavigationProtectionEnabled() {
+  return GetState().navigation_protection_enabled;
+}
+
+bool ShouldBlockScriptPopup(content::WebContents& contents,
+                            const GURL& top_level_url,
+                            const GURL& opener_url,
+                            const GURL& target_url,
+                            bool off_the_record) {
+  const State& state = GetState();
+  if (!state.navigation_protection_enabled ||
+      (state.rules.popups.empty() && !state.rules.popup_destinations) ||
+      !top_level_url.SchemeIsHTTPOrHTTPS()) {
+    return false;
+  }
+  const auto* bypass = BlockingReload::FromWebContents(&contents);
+  if (bypass && bypass->IsCurrentDocument()) {
+    return false;
+  }
+  const auto& options =
+      off_the_record ? state.private_site_options : state.site_options;
+  const auto entry = options.find(url::Origin::Create(top_level_url));
+  if (entry != options.end() && !(entry->second & kAds)) {
+    return false;
+  }
+  const auto& ads = state.rules.categories.front();
+  if (ads && ads->matcher().ShouldDisableFilteringForDocument(
+                 top_level_url, url::Origin::Create(top_level_url),
+                 rules::ACTIVATION_TYPE_DOCUMENT)) {
+    return false;
+  }
+  const GURL& source =
+      opener_url.SchemeIsHTTPOrHTTPS() ? opener_url : top_level_url;
+  const auto& targets = state.rules.popup_destinations;
+  if (targets && target_url.SchemeIsHTTPOrHTTPS() &&
+      targets->matcher().GetLoadPolicyForResourceLoad(
+          target_url, filter::FirstPartyOrigin(url::Origin::Create(source)),
+          rules::ELEMENT_TYPE_OTHER, false,
+          nullptr) == filter::LoadPolicy::DISALLOW) {
+    return true;
+  }
+  return MatchesPopupRules(top_level_url, state.rules.popups) ||
+         (opener_url.host() != top_level_url.host() &&
+          MatchesPopupRules(opener_url, state.rules.popups));
+}
+
 void AddRequestBlocker(network::URLLoaderFactoryBuilder& factory_builder,
                        const url::Origin& initiator,
                        const url::Origin& top_frame,
@@ -511,13 +961,42 @@ static bool JNI_AeriAdBlockBridge_IsBlockingPaused(
   return state && state->IsCurrentDocument();
 }
 
+static jni_zero::ScopedJavaLocalRef<jobjectArray>
+JNI_AeriAdBlockBridge_GetAdSelectors(JNIEnv* env, const std::string& page_url) {
+  const auto& rule_sets = GetState().rules;
+  const auto& ads = rule_sets.categories.front();
+  const GURL url(page_url);
+  std::vector<std::string> selectors;
+  if (ads && url.SchemeIsHTTPOrHTTPS()) {
+    const auto origin = url::Origin::Create(url);
+    const auto& matcher = ads->matcher();
+    const auto& exceptions = rule_sets.cosmetic_exceptions;
+    if (!matcher.ShouldDisableFilteringForDocument(
+            url, origin, rules::ACTIVATION_TYPE_DOCUMENT) &&
+        !(exceptions && exceptions->matcher().ShouldDisableFilteringForDocument(
+                            url, origin, rules::ACTIVATION_TYPE_DOCUMENT))) {
+      std::vector<std::string_view> matches;
+      matcher.GetDomainSelectors(origin, matches);
+      for (const auto& selector : matches) {
+        if (selectors.size() == kMaxAdSelectors) {
+          break;
+        }
+        selectors.emplace_back(selector);
+      }
+    }
+  }
+  return base::android::ToJavaArrayOfStrings(env, selectors);
+}
+
 static void JNI_AeriAdBlockBridge_Load(
     JNIEnv* env,
     const std::vector<std::string>& paths,
     const std::vector<int32_t>& categories,
+    bool enabled,
     bool keep_previous,
     const jni_zero::JavaRef<jobject>& callback) {
   auto& state = GetState();
+  state.navigation_protection_enabled = enabled;
   const uint64_t generation = ++state.generation;
   if (!keep_previous || paths.empty()) {
     state.rules = Rulesets();

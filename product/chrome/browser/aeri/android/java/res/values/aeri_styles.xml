@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
 <resources>
+    <style name="AeriDownloadSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/aeri_download_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/aeri_download_sheet_exit</item>
+    </style>
     <style name="AeriLibraryWindowAnimation">
         <item name="android:windowEnterAnimation">@anim/aeri_library_enter</item>
         <item name="android:windowExitAnimation">@anim/aeri_library_exit</item>

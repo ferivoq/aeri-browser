@@ -9,8 +9,14 @@ source "$root/build/release.version"
 tools_dir=${ANDROID_BUILD_TOOLS:-"$root/.aeri/upstream/src/third_party/android_sdk/public/build-tools/37.0.0"}
 signing_dir=${AERI_SIGNING_DIR:-"${XDG_DATA_HOME:-$HOME/.local/share}/aeri-signing"}
 apk_dir="$root/.aeri/apks"
-input="$apk_dir/Aeri-$AERI_VERSION-arm64.staging.apk"
-output="$apk_dir/Aeri-$AERI_VERSION-arm64.apk"
+abi=${AERI_ANDROID_ABI:-arm64}
+case "$abi" in
+  arm64) native_abi=arm64-v8a ;;
+  x86_64) native_abi=x86_64 ;;
+  *) echo "AERI_ANDROID_ABI must be arm64 or x86_64." >&2; exit 2 ;;
+esac
+input="$apk_dir/Aeri-$AERI_VERSION-$abi.staging.apk"
+output="$apk_dir/Aeri-$AERI_VERSION-$abi.apk"
 
 if [[ $# != 0 ]]; then
   echo "Usage: tools/sign-release" >&2
@@ -48,7 +54,7 @@ fingerprint=$(sha256sum "$staging/signer.der")
 
 "$tools_dir/aapt" dump badging "$input" >"$staging/badging"
 grep -Fq "package: name='org.aeribrowser' versionCode='$AERI_VERSION_CODE' versionName='$AERI_VERSION' " "$staging/badging"
-grep -Fxq "native-code: 'arm64-v8a'" "$staging/badging"
+grep -Fxq "native-code: '$native_abi'" "$staging/badging"
 if grep -Eq '^application-(debuggable|testOnly)' "$staging/badging"; then
   echo "Refusing to sign a testing or debuggable build." >&2
   exit 1

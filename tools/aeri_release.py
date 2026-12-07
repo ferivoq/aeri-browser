@@ -16,7 +16,7 @@ def read_settings(path):
                 if line and not line.startswith("#"))
 
 
-def verify(apk, version, settings=None):
+def verify(apk, version, settings=None, *, abi="arm64"):
     if settings is None:
         settings = read_settings(ROOT / "build/release.version")
     if settings.get("AERI_VERSION") != version:
@@ -29,8 +29,12 @@ def verify(apk, version, settings=None):
     for tool in ("aapt2", "apksigner"):
         if not which(tool):
             raise ValueError(f"Add Android SDK build-tools to PATH to use {tool}.")
-    if apk.name != f"Aeri-{version}-arm64.apk" or not apk.is_file():
-        raise ValueError(f"Expected Aeri-{version}-arm64.apk for this release.")
+    native_abi = {"arm64": "arm64-v8a", "x86_64": "x86_64"}.get(abi)
+    if native_abi is None:
+        raise ValueError(f"Unsupported release architecture: {abi}.")
+    filename = f"Aeri-{version}-{abi}.apk"
+    if apk.name != filename or not apk.is_file():
+        raise ValueError(f"Expected {filename} for this release.")
     badging = subprocess.check_output(["aapt2", "dump", "badging", apk], text=True)
     package_line = next(line for line in badging.splitlines() if line.startswith("package:"))
     fields = dict(re.findall(r"(\w+)='([^']*)'", package_line))
@@ -43,8 +47,8 @@ def verify(apk, version, settings=None):
     with ZipFile(apk) as archive:
         abis = {name.split("/")[1] for name in archive.namelist()
                 if name.startswith("lib/") and name.endswith(".so")}
-        if abis != {"arm64-v8a"}:
-            raise ValueError("APK must contain only ARM64 native libraries.")
+        if abis != {native_abi}:
+            raise ValueError(f"APK must contain only {native_abi} native libraries.")
     certs = subprocess.check_output(["apksigner", "verify", "--verbose", "--print-certs", apk], text=True)
     # SDK 37 prints the signature scheme before "Signer". Earlier versions
     # print numbered signers. A certificate can appear in more than one scheme.

@@ -118,6 +118,18 @@ fi
 
 out=out/AndroidArm64
 args="$(cat "$root/build/android-arm64.gn")"
+abi=${AERI_ANDROID_ABI:-arm64}
+case "$abi" in
+  arm64) ;;
+  x86_64)
+    if [[ "$action" != build-aeri-release && "$action" != build-aeri ]]; then
+      echo "AERI_ANDROID_ABI=x86_64 is supported by build-aeri and build-aeri-release." >&2
+      exit 2
+    fi
+    args=${args/target_cpu = \"arm64\"/target_cpu = \"x64\"}
+    ;;
+  *) echo "AERI_ANDROID_ABI must be arm64 or x86_64." >&2; exit 2 ;;
+esac
 if [[ "$action" == test-adapter || "$action" == build-aeri* ]]; then
   product="$root/product/chrome/browser/aeri"
   product_link="$src/chrome/browser/aeri"
@@ -164,6 +176,9 @@ patches=(
   "$root/patches/0024-preserve-chromium-engine-version.patch"
   "$root/patches/0025-include-aeri-license.patch"
   "$root/patches/0026-distinguish-aeri-development-build.patch"
+  "$root/patches/0027-protect-aeri-navigations.patch"
+  "$root/patches/0028-filter-script-popups.patch"
+  "$root/patches/0029-refine-aeri-download-surfaces.patch"
 )
 artifact="$state/apks/Chromium-$CHROMIUM_VERSION-arm64.apk"
 if [[ "$action" == build-aeri* ]]; then
@@ -226,9 +241,10 @@ COPY_PATCH_FILES
   fi
   args+=$'\n'"chrome_public_manifest_package = \"$package\""
   args+=$'\nuse_official_google_api_keys = false'
-  artifact="$state/apks/Aeri-$CHROMIUM_VERSION-arm64.apk"
+  artifact="$state/apks/Aeri-$CHROMIUM_VERSION-$abi.apk"
   if [[ "$action" != build-aeri-debug ]]; then
     out=out/AeriArm64
+    if [[ "$abi" == x86_64 ]]; then out=out/AeriEmulator; fi
     args=${args/is_debug = true/is_debug = false}
     args+=$'\ndcheck_always_on = false\nenable_java_asserts = false'
   else
@@ -237,7 +253,7 @@ COPY_PATCH_FILES
   if [[ "$action" == build-aeri-release ]]; then
     # Chromium signs its staging output with a public test key. Publish only
     # the independently signed and checked output of tools/sign-release.
-    artifact="$state/apks/Aeri-$AERI_VERSION-arm64.staging.apk"
+    artifact="$state/apks/Aeri-$AERI_VERSION-$abi.staging.apk"
   fi
 else
   git apply --check "${patches[@]}"

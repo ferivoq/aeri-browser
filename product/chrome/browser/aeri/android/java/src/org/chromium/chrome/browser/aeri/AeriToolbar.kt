@@ -1521,7 +1521,11 @@ class AeriToolbar(
             appearance.base == AeriSiteAppearance.Base.ORIGINAL
         val paused = AeriAdBlockBridge.isBlockingPaused(contents)
         val notices = !paused && sitePolicy.enabled(site, AeriSitePolicy.Option.COOKIE_NOTICES)
-        val selectors = if (notices) AeriAdBlock.get(context).cookieSelectors(tab.url) else emptyList()
+        val ads = !paused && sitePolicy.enabled(site, AeriSitePolicy.Option.ADS)
+        val selectors = buildList {
+            if (notices) addAll(AeriAdBlock.get(context).cookieSelectors(tab.url))
+            if (ads && supportsSiteAppearance(tab)) addAll(AeriAdBlockBridge.getAdSelectors(tab.url.spec))
+        }
         val hidden = if (!paused || showSavedElements) elementRules.selectors(site) else emptyList()
         val script = AeriDocumentAppearance.script(
             site.origin.trimEnd('/'), night, selectors, hidden, appearance, context, refresh,

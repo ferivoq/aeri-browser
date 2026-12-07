@@ -52,6 +52,21 @@ public class AeriUpdatesTest {
     }
 
     @Test
+    public void selectsNativeX86AssetWithoutAcceptingArm64AsAReplacement() throws Exception {
+        JSONObject data = release();
+        var files = data.getJSONArray("assets");
+        var architecture = AeriUpdates.Architecture.X86_64;
+        assertThrows(JSONException.class, () -> UPDATES.parseRelease(data, architecture));
+
+        String x86Apk = APK.replace("arm64", "x86_64");
+        String x86Url = URL.replace(APK, x86Apk);
+        files.put(new JSONObject(files.getJSONObject(0).toString())
+                .put("name", x86Apk).put("browser_download_url", x86Url));
+        assertEquals(x86Url, UPDATES.parseRelease(data, architecture).getUrl());
+        assertEquals(URL, UPDATES.parseRelease(data).getUrl());
+    }
+
+    @Test
     public void foregroundPromptRequiresNewReleaseAndAnEngineUpdateOrImportantFix() throws Exception {
         var engine = UPDATES.parseRelease(release().put("body", "Notes\n\nChromium engine: 159.0.8154.100"));
         assertTrue(UPDATES.shouldPrompt(engine, "0.9.9", "159.0.8154.99"));

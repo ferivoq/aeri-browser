@@ -171,7 +171,8 @@ internal class AeriAdBlock private constructor(context: Context) {
         val selected = if (enabled) sources() else emptyList()
         val generation = ++loadGeneration
         val paths = selected.map { it.file.absolutePath }.toTypedArray()
-        AeriAdBlockBridge.load(paths, selected.map(Source::category).toIntArray(), keepPrevious) { count ->
+        val categories = selected.map(Source::category).toIntArray()
+        AeriAdBlockBridge.load(paths, categories, enabled, keepPrevious) { count ->
             rules = count
             notifyObservers()
         }

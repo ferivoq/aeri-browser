@@ -21,6 +21,25 @@ test('build reads the designated stable release and its own uploaded ARM64 asset
   assert.equal(release.filename, data.assets[1].name);
   assert.equal(release.size_bytes, 400000123);
   assert.equal(release.sha256, 'ab'.repeat(32));
+  assert.equal(release.x86_64, null);
+});
+
+test('exposes an independently validated x86-64 APK alongside the default ARM64 APK', () => {
+  const data = githubRelease();
+  const arm64 = data.assets[0];
+  const x86 = {
+    ...arm64,
+    name: arm64.name.replace('arm64', 'x86_64'),
+    browser_download_url: arm64.browser_download_url.replace('arm64', 'x86_64'),
+    digest: `sha256:${'cd'.repeat(32)}`,
+  };
+  data.assets.push(x86);
+  const release = readRelease(data, repository);
+  assert.equal(release.download_url, arm64.browser_download_url);
+  assert.equal(release.x86_64.download_url, x86.browser_download_url);
+  assert.equal(release.x86_64.sha256, 'cd'.repeat(32));
+  x86.browser_download_url = arm64.browser_download_url;
+  assert.throws(() => readRelease(data, repository));
 });
 
 test('pre-releases require an explicit matching tag; drafts stay unavailable', async () => {

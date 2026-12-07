@@ -1,10 +1,12 @@
-# Publishing an ARM64 release
+# Publishing an Android release
 
 1. Set the Aeri version and increment the Android version code in `build/release.version`. The app version and the pinned Chromium engine version are independent. Record the engine version and user-visible changes in `release-notes/v<VERSION>.md`. Use the standalone line `Chromium engine: X.Y.Z.W` so installed copies can identify engine updates. To show a reminder for an important fix on the same engine, include `<!-- aeri:update-important -->` on its own line.
-2. Build the public ARM64 package from the release source using the release-build instructions in [BUILDING.md](BUILDING.md). Use the offline release keystore for distribution. Keep the keystore and recovery material outside this checkout.
-3. Check the package, version, native architecture and signing certificate with `tools/publish-release <VERSION> <path-to-Aeri-VERSION-arm64.apk>`. Android SDK build-tools must be on PATH. The verification command does not upload anything. Smoke-test the signed package on Android.
+2. Build the public ARM64 and x86-64 packages from the release source using the release-build instructions in [BUILDING.md](BUILDING.md). Use the offline release keystore for distribution. Keep the keystore and recovery material outside this checkout.
+3. Check the package, version, native architecture and signing certificate with `tools/publish-release <VERSION> <path-to-Aeri-VERSION-arm64.apk> --x86-64 <path-to-Aeri-VERSION-x86_64.apk>`. Android SDK build-tools must be on PATH. The verification command does not upload anything. Smoke-test the signed packages on Android.
 4. Commit and push the reviewed source and notes. Tag that commit `v<VERSION>` and push the tag. From a clean checkout of that commit, run the verification command with `--draft`. It checks that GitHub has the same tagged commit, then attaches the signed APK and notes to a new draft. Compare the draft asset’s size and SHA-256 with the verified local file before clicking **Publish release**. Choose **Latest** for a stable release.
 5. In Actions, check **Release website**. It reads the latest stable release from GitHub, validates the matching APK asset, builds the Astro homepage and release notes, and generates the signed [F-Droid repository](FDROID.md) from that same APK. A prerelease does not replace the stable download. Release edits also refresh the site and feed. A failed build or repository verification leaves the last deployment available.
+
+The website's main download and the F-Droid feed use the ARM64 APK. When a release includes a verified x86-64 asset, GitHub Releases and the website's release page also offer it.
 
 The workflow builds privately without deploying. Once the repository is public, select **GitHub Actions** as the Pages build source. Allow the default branch in the `github-pages` environment. **Refresh website after a release** dispatches **Release website** on that branch. This lets Pages publish new release metadata even when the release tag points at a commit already deployed. [GitHub Pages release deployment issue](https://github.com/actions/deploy-pages/issues/383)
 

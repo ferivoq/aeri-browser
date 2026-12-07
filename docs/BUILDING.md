@@ -55,7 +55,7 @@ tools/aeri-device-smoke --screenshots .aeri/screenshots/device-smoke
 Check Empty and Tabs on the OnePlus as well. Open a separate Aeri window for Empty and use two real pages to verify the carousel. Check a search-engine results page and confirm the active page survives backgrounding, rotation, and activity recreation.
 
 
-## Signed ARM64 release
+## Signed Android release
 
 The public application ID is `org.aeribrowser`. Its independent version and increasing Android version code are defined in [release.version](../build/release.version). The version of the browser engine comes from [chromium.lock](../chromium.lock). Android can install the public and development packages together, each with a separate browser profile. The development package appears as **Aeri Dev** with a DEV badge on its launcher icon.
 
@@ -65,6 +65,15 @@ tools/sign-release
 ```
 
 The first command produces a Chromium test-signed input with the filename suffix `.staging.apk`. The second verifies the package ID, app version, ABI, alignment, and private key identity and writes the distributable `.aeri/apks/Aeri-<version>-arm64.apk`. The signer checks the certificate SHA-256 against the fingerprint in `build/release.version` before signing and again before moving the verified APK into place.
+
+For native x86-64 Android devices and emulators, use the same release version and signing identity.
+
+```bash
+AERI_ANDROID_ABI=x86_64 tools/chromium build-aeri-release
+AERI_ANDROID_ABI=x86_64 tools/sign-release
+```
+
+The x86-64 build uses `out/AeriEmulator` and produces `.aeri/apks/Aeri-<version>-x86_64.apk`. Use `AERI_ANDROID_ABI=x86_64 tools/chromium build-aeri` for the development package.
 
 The public build generates the full Chromium third-party notices, including Aeri’s BSD license. Open **Settings → About → Open-source licenses** to read the copy included in the APK.
 

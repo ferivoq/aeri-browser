@@ -232,14 +232,15 @@
     <string name="aeri_content_blocking">Hirdetések és követők</string>
     <string name="aeri_block_ads">Hirdetések és követők blokkolása</string>
     <string name="aeri_filter_lists">Szűrőlisták</string>
+    <string name="aeri_filter_navigation_summary">Kiszűri a listákon szereplő hirdetési kéréseket, kártékony címeket és kéretlen felugró ablakokat. A webhelyenkénti szűrőszabályok alapján elrejti a hirdetéseket az oldalon.</string>
     <string name="aeri_filter_update">Szűrőlisták frissítése</string>
     <string name="aeri_filter_updating">Szűrőlisták frissítése…</string>
     <string name="aeri_filter_partial_update">Néhány listát nem sikerült frissíteni</string>
-    <string name="aeri_filter_no_rules">Nincs betöltött hálózati szűrőszabály</string>
+    <string name="aeri_filter_no_rules">Nincs betöltött szűrőszabály</string>
     <string name="aeri_filter_off">Kikapcsolva</string>
     <plurals name="aeri_filter_rules">
-        <item quantity="one">%1$d hálózati szűrőszabály betöltve</item>
-        <item quantity="other">%1$d hálózati szűrőszabály betöltve</item>
+        <item quantity="one">%1$d szűrőszabály betöltve</item>
+        <item quantity="other">%1$d szűrőszabály betöltve</item>
     </plurals>
     <string name="aeri_filters_ublock">uBlock-szűrők</string>
     <string name="aeri_filters_easylist">EasyList</string>
@@ -281,6 +282,8 @@
     <string name="aeri_close_link_menu">Linkmenü bezárása</string>
     <string name="aeri_image_actions">Képműveletek</string>
     <string name="aeri_close_image_menu">Képmenü bezárása</string>
+    <string name="aeri_video_actions">Videóműveletek</string>
+    <string name="aeri_close_video_menu">Videómenü bezárása</string>
 
     <string name="aeri_site_default">Alapértelmezett</string>
     <string name="aeri_site_allow">Engedélyezés</string>

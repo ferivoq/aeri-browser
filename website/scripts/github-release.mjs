@@ -16,8 +16,18 @@ export function readRelease(data, repository, requestedTag) {
   }
   if (data.body != null && typeof data.body !== 'string') throw new Error('Invalid release notes.');
 
-  const filename = `Aeri-${version}-arm64.apk`;
-  const matches = data.assets?.filter(asset => asset.name === filename) ?? [];
+  const arm64 = readAsset(data.assets, repository, tag, `Aeri-${version}-arm64.apk`);
+  const x86_64 = readAsset(data.assets, repository, tag, `Aeri-${version}-x86_64.apk`, false);
+  return {
+    version, tag, prerelease, published: data.published_at, notes: data.body?.trim() || '',
+    release_url: `https://github.com/${repository}/releases/tag/${tag}`,
+    ...arm64, x86_64,
+  };
+}
+
+function readAsset(assets, repository, tag, filename, required = true) {
+  const matches = assets?.filter(asset => asset.name === filename) ?? [];
+  if (!required && matches.length === 0) return null;
   if (matches.length !== 1 || matches[0].state !== 'uploaded') {
     throw new Error(`The release must include one uploaded ${filename}.`);
   }
@@ -35,11 +45,7 @@ export function readRelease(data, repository, requestedTag) {
       path.join('/') !== `releases/download/${tag}/${filename}`) {
     throw new Error('The APK download URL does not match the release, repository and asset name.');
   }
-  return {
-    version, tag, prerelease, published: data.published_at, notes: data.body?.trim() || '',
-    release_url: `https://github.com/${repository}/releases/tag/${tag}`,
-    filename, download_url: link.href, size_bytes: asset.size, sha256: digest[1].toLowerCase(),
-  };
+  return { filename, download_url: link.href, size_bytes: asset.size, sha256: digest[1].toLowerCase() };
 }
 
 export async function resolveRelease(env, request = fetch) {
