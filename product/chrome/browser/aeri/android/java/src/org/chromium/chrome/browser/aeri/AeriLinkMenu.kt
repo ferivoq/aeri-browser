@@ -21,7 +21,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -60,7 +59,7 @@ internal class AeriLinkMenu(
         val shortcutIcon: Drawable?,
     )
 
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar)
+    private val dialog = AeriUi.dialog(activity)
     private val scrim = View(activity).apply {
         setBackgroundColor(Color.BLACK)
         alpha = 0f

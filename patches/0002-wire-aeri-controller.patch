@@ -1180,7 +1180,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
 +            mVisits = List.of();
 +            mMatches = List.of();
 +            mAutocompleteFinal = mAutocomplete == null || query.isEmpty();
-+            publish();
++            if (!query.isEmpty()) publish();
 +            requestHistory();
 +            if (mAutocomplete == null) return;
 +            mAcceptingAutocomplete = false;

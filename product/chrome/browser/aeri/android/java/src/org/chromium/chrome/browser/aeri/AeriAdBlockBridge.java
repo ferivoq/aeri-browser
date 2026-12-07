@@ -9,6 +9,7 @@ import org.jni_zero.NativeMethods;
 
 import org.chromium.base.Callback;
 import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
 import org.chromium.content_public.browser.WebContents;
 
 @JNINamespace("aeri")
@@ -38,8 +39,9 @@ final class AeriAdBlockBridge {
         return AeriAdBlockBridgeJni.get().isBlockingPaused(contents);
     }
 
-    static String[] getAdSelectors(String pageUrl) {
-        return AeriAdBlockBridgeJni.get().getAdSelectors(pageUrl);
+    static String @Nullable [] takeAdCosmeticUpdate(
+            WebContents contents, String pageUrl, boolean enabled) {
+        return AeriAdBlockBridgeJni.get().takeAdCosmeticUpdate(contents, pageUrl, enabled);
     }
 
     @NativeMethods
@@ -47,7 +49,8 @@ final class AeriAdBlockBridge {
         boolean canReloadWithoutBlocking(WebContents contents);
         boolean reloadWithoutBlocking(WebContents contents);
         boolean isBlockingPaused(WebContents contents);
-        String[] getAdSelectors(@JniType("std::string") String pageUrl);
+        String @Nullable [] takeAdCosmeticUpdate(
+                WebContents contents, @JniType("std::string") String pageUrl, boolean enabled);
         void load(
                 @JniType("std::vector<std::string>") String[] paths,
                 @JniType("std::vector<int32_t>") int[] categories,

@@ -222,8 +222,9 @@
     <string name="aeri_search_hint">Search or enter an address</string>
     <string name="aeri_search_incognito_hint">Search incognito</string>
     <string name="aeri_search_incognito">Incognito search</string>
-    <string name="aeri_enter_incognito">Turn on incognito search</string>
-    <string name="aeri_exit_incognito">Turn off incognito search</string>
+    <string name="aeri_incognito_title">Incognito</string>
+    <string name="aeri_enter_incognito">Enter Incognito</string>
+    <string name="aeri_exit_incognito">Exit Incognito and close private tabs</string>
     <string name="aeri_close_search">Close search</string>
     <string name="aeri_clear_search">Clear search</string>
     <string name="aeri_voice_search">Voice input</string>

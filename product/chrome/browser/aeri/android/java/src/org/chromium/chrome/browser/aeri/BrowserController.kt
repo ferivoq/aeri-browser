@@ -49,6 +49,8 @@ interface BrowserController {
 
     val state: StateFlow<BrowserState>
 
+    fun selectMode(mode: BrowserMode): BrowserCommandResult
+
     fun createTab(mode: BrowserMode): BrowserCommandResult
 
     fun selectTab(id: BrowserTabId): BrowserCommandResult

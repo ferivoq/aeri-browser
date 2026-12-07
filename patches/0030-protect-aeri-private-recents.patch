@@ -1,0 +1,175 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java
+index dd7c2de4986..ece7b6a54e4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoSnapshotController.java
+@@ -10,7 +10,6 @@ import android.view.Window;
+ import android.view.WindowManager;
+
+ import org.chromium.build.annotations.NullMarked;
+-import org.chromium.chrome.browser.flags.ChromeFeatureList;
+
+ import java.util.function.Supplier;
+
+@@ -47,11 +46,8 @@ public abstract class IncognitoSnapshotController {
+                         == WindowManager.LayoutParams.FLAG_SECURE;
+
+         boolean expectedSecureState = mIsShowingIncognitoSupplier.get();
+-        if (ChromeFeatureList.sIncognitoScreenshot.isEnabled()) {
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-                mActivity.setRecentsScreenshotEnabled(!expectedSecureState);
+-            }
+-            expectedSecureState = false;
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++            mActivity.setRecentsScreenshotEnabled(!expectedSecureState);
+         }
+         if (currentSecureState == expectedSecureState) return;
+
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/customtabs/IncognitoCustomTabSnapshotControllerTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/customtabs/IncognitoCustomTabSnapshotControllerTest.java
+index 79faba0ba78..be87cb33b7c 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/customtabs/IncognitoCustomTabSnapshotControllerTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/customtabs/IncognitoCustomTabSnapshotControllerTest.java
+@@ -5,7 +5,6 @@
+ package org.chromium.chrome.browser.customtabs;
+
+ import static org.junit.Assert.assertEquals;
+-import static org.junit.Assert.assertTrue;
+
+ import android.app.Activity;
+ import android.os.Build;
+@@ -59,19 +58,19 @@ public class IncognitoCustomTabSnapshotControllerTest {
+                 mActivity.getWindow().getAttributes().flags
+                         & WindowManager.LayoutParams.FLAG_SECURE);
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            assertTrue(mActivity.mRecentsScreenshotEnabledCalls.isEmpty());
++            assertEquals(List.of(false), mActivity.mRecentsScreenshotEnabledCalls);
+         }
+     }
+
+     @Test
+     @EnableFeatures({ChromeFeatureList.INCOGNITO_SCREENSHOT})
+-    public void testSecureFlagsRemoved() {
++    public void testSecureFlagsRetainedWhenIncognitoScreenshotEnabled() {
+         mActivity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         mIsIncognitoShowing = true;
+         new IncognitoCustomTabSnapshotController(mActivity, mIsIncognitoShowingSupplier);
+
+         assertEquals(
+-                0,
++                WindowManager.LayoutParams.FLAG_SECURE,
+                 mActivity.getWindow().getAttributes().flags
+                         & WindowManager.LayoutParams.FLAG_SECURE);
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/incognito/IncognitoTabbedSnapshotControllerTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/incognito/IncognitoTabbedSnapshotControllerTest.java
+index c32270ca676..907abc755ad 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/incognito/IncognitoTabbedSnapshotControllerTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/incognito/IncognitoTabbedSnapshotControllerTest.java
+@@ -118,7 +118,7 @@ public class IncognitoTabbedSnapshotControllerTest {
+
+         assertTrue(isFlagSecureSet());
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            assertEquals(List.of(), mActivity.mRecentsScreenshotEnabledCalls);
++            assertEquals(List.of(false), mActivity.mRecentsScreenshotEnabledCalls);
+         }
+     }
+
+@@ -135,13 +135,13 @@ public class IncognitoTabbedSnapshotControllerTest {
+
+         assertTrue(isFlagSecureSet());
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            assertEquals(List.of(), mActivity.mRecentsScreenshotEnabledCalls);
++            assertEquals(List.of(false), mActivity.mRecentsScreenshotEnabledCalls);
+         }
+     }
+
+     @Test
+     @EnableFeatures(ChromeFeatureList.INCOGNITO_SCREENSHOT)
+-    public void testFlagSecureCleared_ForIncognito_WhenIncognitoScreenshotEnabled() {
++    public void testFlagSecureRetained_ForIncognito_WhenIncognitoScreenshotEnabled() {
+         mActivity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         // In incognito
+         when(mTabModelSelectorMock.getCurrentModel()).thenReturn(mTabModelMock);
+@@ -149,7 +149,7 @@ public class IncognitoTabbedSnapshotControllerTest {
+
+         mTabModelSupplier.set(mTabModelMock);
+
+-        assertFalse(isFlagSecureSet());
++        assertTrue(isFlagSecureSet());
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+             assertEquals(List.of(false), mActivity.mRecentsScreenshotEnabledCalls);
+         }
+@@ -168,7 +168,7 @@ public class IncognitoTabbedSnapshotControllerTest {
+
+         assertFalse(isFlagSecureSet());
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            assertEquals(List.of(), mActivity.mRecentsScreenshotEnabledCalls);
++            assertEquals(List.of(true), mActivity.mRecentsScreenshotEnabledCalls);
+         }
+     }
+
+diff --git a/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java b/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java
+index c466ebd8b03..de4d75fd950 100644
+--- a/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java
++++ b/chrome/browser/android/screenshot_protection/java/src/org/chromium/chrome/browser/screenshot_protection/ScreenshotProtectionController.java
+@@ -22,7 +22,6 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.enterprise.util.DataProtectionBridge;
+ import org.chromium.chrome.browser.enterprise.util.ManagedBrowserUtils;
+-import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.layouts.LayoutStateProvider;
+ import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
+ import org.chromium.chrome.browser.layouts.LayoutType;
+@@ -41,12 +40,9 @@ import org.chromium.components.policy.PolicyService;
+  * A class providing a complete implementation of using {@link
+  * WindowManager.LayoutParams.FLAG_SECURE} to control screenshot protection.
+  *
+- * <p>For non-managed browsers, this class enables screenshot protection only when the incognito
+- * TabModel is active, by observing TabModelSelector. This can be overridden with the {@link
+- * IncognitoScreenshot} feature.
++ * <p>Incognito uses a secure window to hide both live and saved previews in Recents.
+  *
+- * <p>For enterprise managed browsers, {@link IncognitoScreenshot} is ignored if the page is
+- * protected by policy. Certain {@link LayoutState} will also always enable protection. If
++ * <p>For enterprise managed browsers, protected pages and layouts continue to block screenshots. If
+  * available, the non-incognito active Tab's {@link DataProtectionNavigationController} determines
+  * whether screenshot protection should be enabled based on the Tab's page.
+  *
+@@ -150,7 +146,7 @@ public class ScreenshotProtectionController
+         if (tab == null) {
+             return false;
+         }
+-        if (shouldBlockIncognito(tab.isIncognito())) {
++        if (tab.isIncognito()) {
+             return true;
+         }
+         return !DataProtectionBridge.isScreenshotAllowed(tab);
+@@ -159,16 +155,12 @@ public class ScreenshotProtectionController
+     /** Returns true iff screenshots are blocked by the controller. */
+     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+     public boolean isScreenshotBlocked() {
+-        if (shouldBlockIncognito(mTabModelSelector.getCurrentModel().isIncognito())) {
++        if (mTabModelSelector.getCurrentModel().isIncognito()) {
+             return true;
+         }
+         return mHasEnterpriseScreenshotRules && (shouldBlockByLayout() || mActiveTabBlocked);
+     }
+
+-    private static boolean shouldBlockIncognito(boolean isIncognito) {
+-        return isIncognito && !ChromeFeatureList.sIncognitoScreenshot.isEnabled();
+-    }
+-
+     private boolean shouldBlockByLayout() {
+         return mHasEnterpriseScreenshotRules
+                 && mLayoutStateProvider != null
+@@ -283,11 +275,10 @@ public class ScreenshotProtectionController
+
+         boolean expectedSecureState = isScreenshotBlocked();
+
+-        if (currentSecureState == expectedSecureState) return;
+-
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+             mActivity.setRecentsScreenshotEnabled(!expectedSecureState);
+         }
++        if (currentSecureState == expectedSecureState) return;
+         if (expectedSecureState) {
+             mWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         } else {

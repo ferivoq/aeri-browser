@@ -38,7 +38,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -116,7 +115,7 @@ internal class AeriSettings(
 
     fun setupStepForRestore(): Int? = step.ordinal.takeIf { Screen.SETUP in screens }
 
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar).apply {
+    private val dialog = AeriUi.dialog(activity).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
     }
     private val root = FrameLayout(activity)
@@ -1889,7 +1888,7 @@ internal class AeriSettings(
     }
 
     private fun confirm(prompt: String, label: Int, accept: () -> Unit) {
-        val confirmation = ComponentDialog(activity, android.R.style.Theme_Material_Dialog_Alert)
+        val confirmation = AeriUi.dialog(activity, android.R.style.Theme_Material_Dialog_Alert)
         confirmation.requestWindowFeature(Window.FEATURE_NO_TITLE)
         confirmation.window?.setBackgroundDrawable(AeriUi.surface(activity, Color.TRANSPARENT, 0))
         val panel = column().apply {

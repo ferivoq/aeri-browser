@@ -2,6 +2,8 @@
 <!-- Copyright 2026 The Aeri Browser Authors. SPDX-License-Identifier: BSD-3-Clause -->
 <resources>
     <item type="id" name="aeri_app_entry" />
+    <item type="id" name="aeri_external_link_handler" />
+    <item type="id" name="aeri_private_window_cover" />
     <item type="id" name="aeri_floating_bar" />
     <item type="id" name="aeri_context_menu_visibility_listener" />
     <item type="id" name="aeri_download_location_content" />

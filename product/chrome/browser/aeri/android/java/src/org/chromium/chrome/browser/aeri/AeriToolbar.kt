@@ -209,6 +209,8 @@ class AeriToolbar(
     private var bookmarkLibrary: AeriBookmarkLibrary? = null
     private var searchOrigin: BrowserController.BrowserTabId? = null
     private var searchMode: BrowserMode? = null
+    private var switchingSearchMode = false
+    private var privateMode = false
     private var destroyRequested = false
     private val context = container.context
     private val preferences = AeriPreferences(context)
@@ -349,7 +351,7 @@ class AeriToolbar(
         }
 
         override fun onDidFinishNavigationInPrimaryMainFrame(tab: Tab, navigation: NavigationHandle) {
-            if (!navigation.hasCommitted() || navigation.isSameDocument) return
+            if (!navigation.hasCommitted()) return
             // The new document may need to clear the previous site's native Dark override.
             applySiteAppearance(tab)
         }
@@ -450,6 +452,7 @@ class AeriToolbar(
         this.visibilityController = visibilityController
         visibilityController.setBottomControlsHeight(heightPx)
         activity.window.decorView.setTag(R.id.aeri_context_menu_visibility_listener, contextMenuVisibility)
+        AeriAppEntry.setExternalLinkHandler(activity, Runnable(::showExternalBrowsing))
         activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(updateFocusListener)
         sheets.addObserver(sheetObserver)
         visibleTab.addSyncObserver(onVisibleTabChanged)
@@ -459,14 +462,21 @@ class AeriToolbar(
             controller.state.collect { raw ->
                 if (raw is BrowserState.Ready) {
                     if (keepSpaceAfterClose(raw)) return@collect
-                    spaces.update(raw, regularTabs(raw))
+                    if (raw.mode == BrowserMode.REGULAR) spaces.update(raw, raw.tabs.toSet())
+                    val incognito = raw.mode == BrowserMode.INCOGNITO
+                    if (privateMode != incognito) {
+                        privateMode = incognito
+                        AeriUi.coverUnfocusedWindow(activity, activity.window, incognito)
+                        floatingBar.setPrivateMode(incognito)
+                        applyAppearance()
+                    }
                     val state = inSpace(raw)
                     if (raw.activePage?.tabId in raw.newTabIds && state.tabs.isNotEmpty()) {
                         val target = state.tabs.last()
                         if (controller.selectTab(target) == BrowserController.BrowserCommandResult.SUBMITTED) return@collect
                     }
                     val activePage = state.activePage
-                    if (search?.isSubmitting == false &&
+                    if (!switchingSearchMode && search?.isSubmitting == false &&
                         (searchOrigin != activePage?.tabId || searchMode != state.mode)
                     ) {
                         search?.dismiss()
@@ -497,6 +507,8 @@ class AeriToolbar(
 
     override fun destroy() {
         destroyRequested = true
+        AeriAppEntry.setExternalLinkHandler(activity, null)
+        AeriUi.coverUnfocusedWindow(activity, activity.window, false)
         val decor = activity.window.decorView
         decor.viewTreeObserver.removeOnWindowFocusChangeListener(updateFocusListener)
         updatePrompt.destroy()
@@ -593,7 +605,7 @@ class AeriToolbar(
         renderBottomBar()
     }
 
-    override fun getBackgroundColor(): Int = AeriUi.color(context, AeriUi.SURFACE)
+    override fun getBackgroundColor(): Int = AeriUi.barSurface(context, privateMode)
 
     override fun getHandleBackPressChangedSupplier() = ObservableSuppliers.alwaysFalse()
 
@@ -774,6 +786,8 @@ class AeriToolbar(
             }
             return
         }
+        // A newly created dialog would cover the Search dialog and its keyboard.
+        if (overview == null && search != null) return
         val current = overview ?: AeriTabOverview(
             activity, overviewActions, restoredFocus, enteringFrame, enteringFloatingBar,
             previewFor = { livePreview(it)?.frame?.bitmap },
@@ -797,6 +811,8 @@ class AeriToolbar(
             onDownloads = overviewActions::openDownloads,
             onSettings = { openSettings(AeriSettings.Screen.SETTINGS) },
             onCloseAll = ::closeVisibleTabs,
+            privateModeAvailable = searchActions.isIncognitoAvailable(),
+            onPrivateMode = { enter -> changeMode(if (enter) BrowserMode.INCOGNITO else BrowserMode.REGULAR) },
             onBack = ::closeOverview,
             onSelect = { id ->
                 val selected = controller.selectTab(id) == BrowserController.BrowserCommandResult.SUBMITTED
@@ -826,11 +842,41 @@ class AeriToolbar(
 
     private fun closeOverview() {
         tabsRequested = false
+        openingOverview = false
+        enteringFrame = null
+        enteringFloatingBar = null
         overview?.let { current ->
             overview = null
             current.dismiss()
         }
         updateVisibility()
+    }
+
+    private fun showExternalBrowsing() {
+        pendingNewSearch = null
+        search?.dismiss(animate = false)
+        pageInfo?.dismiss(animate = false)
+        bookmarkLibrary?.closeNow()
+        restoredFocus = null
+        closeOverview()
+        overviewActions.showBrowsing()
+    }
+
+    private fun changeMode(mode: BrowserMode): Boolean {
+        if (mode == BrowserMode.INCOGNITO && !searchActions.isIncognitoAvailable()) return false
+        return controller.selectMode(mode) == BrowserController.BrowserCommandResult.SUBMITTED
+    }
+
+    private fun changeSearchMode(mode: BrowserMode): Boolean {
+        switchingSearchMode = true
+        try {
+            if (!changeMode(mode)) return false
+            searchMode = mode
+            searchOrigin = activeState()?.activePage?.tabId
+            return true
+        } finally {
+            switchingSearchMode = false
+        }
     }
 
     @SuppressLint("UseKtx") // The Chromium target exposes AndroidX Core without its KTX helpers.
@@ -1098,7 +1144,7 @@ class AeriToolbar(
             },
             onSelectSpace = ::activateSpace,
             onRemoveSpace = { id ->
-                rawState()?.let { spaces.remove(id, regularTabs(it).toList()) }
+                rawState()?.takeIf { it.mode == BrowserMode.REGULAR }?.let { spaces.remove(id, it.tabs) }
                 refreshSpaceLayout()
             },
             onMoveTab = { destination ->
@@ -1216,14 +1262,18 @@ class AeriToolbar(
     }
 
     private fun applyAppearance() {
+        val pill = AeriUi.barPill(context, privateMode)
         if (usingFloatingBar) {
             floatingBar.applyAppearance()
-            tabs.background = AeriUi.ripple(context, AeriUi.GROUP, 24)
+            tabs.background = AeriUi.ripple(context,
+                if (privateMode) AeriUi.barSurface(context, true) else AeriUi.GROUP, 24)
         } else {
             row.setBackgroundColor(getBackgroundColor())
         }
-        add.background = AeriUi.ripple(context, AeriUi.PILL, 26)
-        add.imageTintList = ColorStateList.valueOf(AeriUi.onPill(context))
+        add.background = AeriUi.ripple(context, pill, 26)
+        add.imageTintList = ColorStateList.valueOf(
+            if (privateMode) AeriUi.INCOGNITO_ICON else AeriUi.onPill(context),
+        )
         tabs.invalidate()
         overview?.applyAppearance()
         applyBarBehavior()
@@ -1267,8 +1317,9 @@ class AeriToolbar(
     private fun showSearch(
         createTab: Boolean, dictate: Boolean = false, initialMode: BrowserMode? = null, prefill: String? = null,
     ) {
-        val state = activeState() ?: return
         if (search != null || destroyRequested || activity.isFinishing || activity.isDestroyed) return
+        if (initialMode != null && !changeMode(initialMode)) return
+        val state = activeState() ?: return
         val page = state.activePage
         val reuseTab = (!createTab && page != null) || canReuseNewTab()
         if (createTab && !reuseTab && overview == null) {
@@ -1286,6 +1337,7 @@ class AeriToolbar(
             initialText,
             initialMode ?: state.mode,
             searchActions,
+            onModeChanged = ::changeSearchMode,
             querySuggestions = { query, mode, autocomplete, history ->
                 suggestions(query, mode, autocomplete, history)
             },
@@ -1320,6 +1372,7 @@ class AeriToolbar(
             research = if (preferences.searchForMe) ::research else null,
             onClosed = { closed ->
                 if (search === closed) search = null
+                activeState()?.let(::renderScreen)
                 renderAiSwitch()
                 pendingInternalPage?.let { (destination, mode) ->
                     if (!destroyRequested && !activity.isFinishing && !activity.isDestroyed) {
@@ -1522,13 +1575,12 @@ class AeriToolbar(
         val paused = AeriAdBlockBridge.isBlockingPaused(contents)
         val notices = !paused && sitePolicy.enabled(site, AeriSitePolicy.Option.COOKIE_NOTICES)
         val ads = !paused && sitePolicy.enabled(site, AeriSitePolicy.Option.ADS)
-        val selectors = buildList {
-            if (notices) addAll(AeriAdBlock.get(context).cookieSelectors(tab.url))
-            if (ads && supportsSiteAppearance(tab)) addAll(AeriAdBlockBridge.getAdSelectors(tab.url.spec))
-        }
+        val selectors = if (notices) AeriAdBlock.get(context).cookieSelectors(tab.url) else emptyList()
+        val adUpdate = AeriAdBlockBridge.takeAdCosmeticUpdate(contents, tab.url.spec,
+            ads && supportsSiteAppearance(tab))
         val hidden = if (!paused || showSavedElements) elementRules.selectors(site) else emptyList()
         val script = AeriDocumentAppearance.script(
-            site.origin.trimEnd('/'), night, selectors, hidden, appearance, context, refresh,
+            site.origin.trimEnd('/'), night, selectors, adUpdate, hidden, appearance, context, refresh,
         )
         overviewActions.evaluatePageScript(tab, script) { _ -> }
     }
@@ -1980,15 +2032,10 @@ class AeriToolbar(
 
     private fun rawState() = controller.state.value as? BrowserState.Ready
 
-    private fun regularTabs(state: BrowserState.Ready): Set<BrowserController.BrowserTabId> =
-        if (state.mode == BrowserMode.REGULAR) state.tabs.toSet() else (state.overviewTabs - state.tabs.toSet()).toSet()
-
     private fun inSpace(state: BrowserState.Ready): BrowserState.Ready {
-        val regular = regularTabs(state)
-        val selected = spaces.selected
-        val local = regular.filterTo(mutableSetOf()) { spaces.spaceOf(it) == selected }
-        fun visible(id: BrowserController.BrowserTabId) =
-            id !in state.newTabIds && (id !in regular || id in local)
+        val selected = if (state.mode == BrowserMode.REGULAR) spaces.selected else null
+        fun visible(id: BrowserController.BrowserTabId) = id !in state.newTabIds &&
+            (selected == null || spaces.spaceOf(id) == selected)
         val tabs = state.tabs.filter(::visible)
         return state.copy(
             tabs = tabs,

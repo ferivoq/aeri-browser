@@ -179,6 +179,7 @@ patches=(
   "$root/patches/0027-protect-aeri-navigations.patch"
   "$root/patches/0028-filter-script-popups.patch"
   "$root/patches/0029-refine-aeri-download-surfaces.patch"
+  "$root/patches/0030-protect-aeri-private-recents.patch"
 )
 artifact="$state/apks/Chromium-$CHROMIUM_VERSION-arm64.apk"
 if [[ "$action" == build-aeri* ]]; then

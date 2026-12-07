@@ -221,8 +221,9 @@
     <string name="aeri_search_hint">Keresés vagy webcím megadása</string>
     <string name="aeri_search_incognito_hint">Inkognitókeresés</string>
     <string name="aeri_search_incognito">Inkognitókeresés</string>
-    <string name="aeri_enter_incognito">Inkognitókeresés bekapcsolása</string>
-    <string name="aeri_exit_incognito">Inkognitókeresés kikapcsolása</string>
+    <string name="aeri_incognito_title">Inkognitómód</string>
+    <string name="aeri_enter_incognito">Belépés inkognitómódba</string>
+    <string name="aeri_exit_incognito">Kilépés az inkognitómódból és a privát lapok bezárása</string>
     <string name="aeri_close_search">Keresés bezárása</string>
     <string name="aeri_clear_search">Keresés törlése</string>
     <string name="aeri_voice_search">Hangbevitel</string>

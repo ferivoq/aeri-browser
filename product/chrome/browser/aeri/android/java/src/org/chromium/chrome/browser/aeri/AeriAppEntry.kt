@@ -29,7 +29,19 @@ object AeriAppEntry {
 
     @JvmStatic
     fun onExternalLink(activity: Activity, intent: Intent) {
-        if (isWebLink(intent)) reveal(activity)
+        if (!isWebLink(intent)) return
+        val decor = activity.window.decorView
+        val handler = decor.getTag(R.id.aeri_external_link_handler) as? Runnable
+        if (handler == null) decor.setTag(R.id.aeri_external_link_handler, true)
+        else handler.run()
+        reveal(activity)
+    }
+
+    internal fun setExternalLinkHandler(activity: Activity, handler: Runnable?) {
+        val decor = activity.window.decorView
+        val pending = decor.getTag(R.id.aeri_external_link_handler) == true
+        decor.setTag(R.id.aeri_external_link_handler, handler)
+        if (pending) handler?.run()
     }
 
     internal fun reveal(activity: Activity) {

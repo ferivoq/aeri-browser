@@ -63,7 +63,7 @@ internal class AeriTranslate(
             return
         }
 
-        val dialog = ComponentDialog(activity, android.R.style.Theme_Material_Dialog_Alert)
+        val dialog = AeriUi.dialog(activity, android.R.style.Theme_Material_Dialog_Alert)
         confirmation = dialog
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(AeriUi.surface(activity, Color.TRANSPARENT, 0))

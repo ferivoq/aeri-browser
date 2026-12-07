@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.text.TextUtils
 import android.util.Size
@@ -26,8 +27,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -69,6 +70,8 @@ internal class AeriTabOverview(
     onDownloads: () -> Unit,
     onSettings: () -> Unit,
     onCloseAll: () -> Unit,
+    private val privateModeAvailable: Boolean,
+    private val onPrivateMode: (Boolean) -> Unit,
     private val onBack: () -> Unit,
     private val onSelect: (BrowserTabId) -> Boolean,
     private val onClose: (BrowserTabId) -> Unit,
@@ -79,7 +82,20 @@ internal class AeriTabOverview(
         data class Floating(val frame: AeriPageCapture.Frame) : BarSnapshot
     }
 
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar).apply {
+    private var privateMode = false
+    private val privateToggle = AeriUi.button(activity, Icon.EYES, R.string.aeri_enter_incognito) {
+        if (!transitioning) onPrivateMode(!privateMode)
+    }
+    private val privateTitle = AeriUi.text(activity, 17f).apply {
+        setText(R.string.aeri_incognito_title)
+        gravity = Gravity.CENTER_VERTICAL
+        isAccessibilityHeading = true
+        visibility = View.GONE
+    }
+    private val downloads = AeriUi.button(activity, Icon.DOWNLOAD, R.string.aeri_downloads, onClick = onDownloads)
+    private val settings = AeriUi.button(activity, Icon.SETTINGS, R.string.aeri_settings, onClick = onSettings)
+
+    private val dialog = AeriUi.dialog(activity).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setOnDismissListener { onDismissed(this@AeriTabOverview) }
         setCanceledOnTouchOutside(false)
@@ -92,6 +108,8 @@ internal class AeriTabOverview(
     private val backdrop = object : FrameLayout(activity) {
         private val page = View(activity)
         val status = View(activity)
+        private val privatePage = AeriUi.incognitoBackdrop()
+        private val privateStatus = AeriUi.incognitoBackdrop()
         var statusInset = 0
             set(value) {
                 if (field == value) return
@@ -105,8 +123,14 @@ internal class AeriTabOverview(
         }
 
         fun applyAppearance() {
-            page.background = AeriUi.backdrop(activity)
-            status.background = AeriUi.backdrop(activity)
+            page.background = LayerDrawable(arrayOf(AeriUi.backdrop(activity), privatePage))
+            status.background = LayerDrawable(arrayOf(AeriUi.backdrop(activity), privateStatus))
+        }
+
+        fun setPrivateProgress(fraction: Float) {
+            val alpha = (255 * fraction).toInt()
+            privatePage.alpha = alpha
+            privateStatus.alpha = alpha
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -176,6 +200,9 @@ internal class AeriTabOverview(
     private var floatingStripHeight = 0
     private var stripHeight = dp(AeriUi.STRIP_HEIGHT)
     private val list = RecyclerView(activity)
+    private val modeMotion = AeriUi.BrowsingModeMotion(::renderModeFrame)
+    private var regularSurface = AeriUi.color(activity, AeriUi.SURFACE)
+    private var regularIcon = AeriUi.color(activity, AeriUi.TEXT)
     private val layout = LinearLayoutManager(activity, RecyclerView.HORIZONTAL, false)
     private val snap = PagerSnapHelper()
     private val cards = Cards()
@@ -220,13 +247,24 @@ internal class AeriTabOverview(
 
         override fun getSwipeEscapeVelocity(defaultValue: Float) = defaultValue * 0.75f
 
+        override fun getAnimationDuration(
+            recyclerView: RecyclerView, animationType: Int, animateDx: Float, animateDy: Float,
+        ): Long = if (animationType == ItemTouchHelper.ANIMATION_TYPE_SWIPE_SUCCESS) 110L
+            else super.getAnimationDuration(recyclerView, animationType, animateDx, animateDy)
+
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
             val id = BrowserTabId(viewHolder.itemId.toInt())
+            val before = cards.currentList
+            val position = before.indexOf(id)
+            if (position >= 0 && focusId() == id.value) {
+                pendingFocus = (before.getOrNull(position - 1) ?: before.getOrNull(position + 1))?.value
+            }
             onClose(id)
             list.post {
                 val position = cards.currentList.indexOf(id)
                 if (!disposed && position >= 0 && host.findTab(id.value)?.isClosing == false) {
                     // The model can decline a close (for example, a canceled confirmation).
+                    pendingFocus = null
                     restoreSwipedCard(position)
                 }
             }
@@ -332,10 +370,12 @@ internal class AeriTabOverview(
             addView(recentlyClosed, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
             addView(readLater, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
             addView(history, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
+            addView(privateToggle, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
         }
         body.addView(LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(bookmarks, LinearLayout.LayoutParams(0, dp(AeriUi.TARGET), 1f))
+            addView(privateTitle, LinearLayout.LayoutParams(0, dp(AeriUi.TARGET), 1f))
             addView(library, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }, FrameLayout.LayoutParams(MATCH_PARENT, dp(AeriUi.TARGET), Gravity.TOP).apply {
             marginStart = dp(AeriUi.MARGIN)
@@ -343,8 +383,6 @@ internal class AeriTabOverview(
         })
         val controls = FrameLayout(activity)
         body.addView(controls, FrameLayout.LayoutParams(MATCH_PARENT, dp(AeriUi.STRIP_HEIGHT), Gravity.BOTTOM))
-        val downloads = AeriUi.button(activity, Icon.DOWNLOAD, R.string.aeri_downloads, onClick = onDownloads)
-        val settings = AeriUi.button(activity, Icon.SETTINGS, R.string.aeri_settings, onClick = onSettings)
         AeriUi.setDictationAction(add, onDictate)
         controls.addView(downloads, secondary(Gravity.START).apply { marginStart = dp(AeriUi.MARGIN) })
         controls.addView(conversations, secondary(Gravity.END).apply { marginEnd = dp(AeriUi.MARGIN + AeriUi.TARGET) })
@@ -378,7 +416,8 @@ internal class AeriTabOverview(
                     commitExit(exit)
                 } else if (!transitioning) {
                     if (showingEmpty || activeTab == null) {
-                        activity.moveTaskToBack(true)
+                        if (privateMode) onPrivateMode(false)
+                        else activity.moveTaskToBack(true)
                     } else {
                         val selected = activeTab?.let { startExit(it, findCard(it)) }
                         if (selected != null) commitExit(selected) else onBack()
@@ -429,12 +468,34 @@ internal class AeriTabOverview(
     }
 
     fun applyAppearance() {
+        regularSurface = AeriUi.color(activity, AeriUi.SURFACE)
+        regularIcon = AeriUi.color(activity, AeriUi.TEXT)
         backdrop.applyAppearance()
-        strip.setBackgroundColor(AeriUi.color(activity, AeriUi.SURFACE))
-        add.background = AeriUi.ripple(activity, AeriUi.PILL, 26)
-        add.imageTintList = ColorStateList.valueOf(AeriUi.onPill(activity))
+        renderModeFrame(modeMotion.progress)
+        add.background = AeriUi.ripple(activity, AeriUi.barPill(activity, privateMode), 26)
+        add.imageTintList = ColorStateList.valueOf(
+            if (privateMode) AeriUi.INCOGNITO_ICON else AeriUi.onPill(activity),
+        )
+        privateTitle.setTextColor(AeriUi.INCOGNITO_ICON)
+        privateToggle.background = AeriUi.ripple(
+            activity, if (privateMode) AeriUi.INCOGNITO_FIELD else Color.TRANSPARENT, 24,
+        )
         closeAll.background = AeriUi.ripple(activity, AeriUi.FIELD, 24)
         bookmarks.background = AeriUi.ripple(activity, 0x24ffffff, 16)
+    }
+
+    private fun renderModeFrame(fraction: Float) {
+        backdrop.setPrivateProgress(fraction)
+        strip.setBackgroundColor(ColorUtils.blendARGB(regularSurface, AeriUi.INCOGNITO_SURFACE, fraction))
+        privateToggle.imageTintList =
+            ColorStateList.valueOf(ColorUtils.blendARGB(regularIcon, AeriUi.INCOGNITO_ICON, fraction))
+        privateTitle.translationY = dp(10) * (1f - fraction)
+        privateTitle.alpha = fraction
+        // Regular cards enter only after the private model has been cleared.
+        val offset = if (root.layoutDirection == View.LAYOUT_DIRECTION_RTL) -dp(28) else dp(28)
+        val delta = if (privateMode) 1f - fraction else -fraction
+        list.translationX = offset * delta
+        list.alpha = 1f - 0.46f * kotlin.math.abs(delta)
     }
 
     @Suppress("DEPRECATION") // Older Android releases still draw the system bar backgrounds.
@@ -464,7 +525,18 @@ internal class AeriTabOverview(
 
     fun render(state: BrowserState.Ready, empty: Boolean, space: String) {
         if (disposed) return
-        val spaceChanged = renderedSpace?.let { it != space } == true
+        val incognito = state.mode == BrowserController.BrowserMode.INCOGNITO
+        val modeChanged = privateMode != incognito
+        if (modeChanged) {
+            privateMode = incognito
+            pendingFocus = null
+            finishEntry()
+            cards.submitList(null)
+            AeriUi.syncDialogPrivacy(activity, dialog.window, incognito)
+            applyAppearance()
+        }
+        val firstRender = renderedSpace == null
+        val spaceChanged = !incognito && renderedSpace?.let { it != space } == true
         renderedSpace = space
         showingEmpty = empty
         activeTab = state.activePage?.tabId
@@ -476,6 +548,15 @@ internal class AeriTabOverview(
         conversations.visibility = recentlyClosed.visibility
         readLater.visibility = recentlyClosed.visibility
         bookmarks.visibility = recentlyClosed.visibility
+        downloads.visibility = recentlyClosed.visibility
+        settings.visibility = recentlyClosed.visibility
+        privateTitle.visibility = if (privateMode) View.VISIBLE else View.GONE
+        privateToggle.visibility = if (privateMode || privateModeAvailable) View.VISIBLE else View.GONE
+        privateToggle.setImageDrawable(AeriUi.icon(activity, if (privateMode) Icon.EYES_FILLED else Icon.EYES))
+        privateToggle.contentDescription = activity.getString(
+            if (privateMode) R.string.aeri_exit_incognito else R.string.aeri_enter_incognito,
+        )
+        if (modeChanged) modeMotion.show(incognito, animated = !firstRender)
         if (empty) {
             finishEntry()
             cards.submitList(emptyList())
@@ -493,7 +574,7 @@ internal class AeriTabOverview(
         val nextFocus = allTabs.firstOrNull { it.value == previousFocus }
             ?: allTabs.getOrNull(oldPosition.coerceAtMost(allTabs.lastIndex))
         cards.submitList(allTabs) {
-            center(nextFocus?.value ?: activeId, verifyAlignment = firstLayout || spaceChanged)
+            center(nextFocus?.value ?: activeId, verifyAlignment = firstLayout || spaceChanged || pendingFocus != null)
         }
     }
 
@@ -506,6 +587,7 @@ internal class AeriTabOverview(
         if (disposed) return
         disposed = true
         if (snackbarAnchored) host.setSnackbarHost(null, snackbarBottomMargin)
+        modeMotion.cancel()
         motion.clear()
         hideStrip()
         enterFloatingBar = null

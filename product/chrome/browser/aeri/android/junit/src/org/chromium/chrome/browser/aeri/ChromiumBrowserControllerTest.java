@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -65,6 +66,8 @@ public class ChromiumBrowserControllerTest {
     @Before
     public void setUp() {
         when(mSelector.getModels()).thenReturn(List.of(mRegularModel, mPrivateModel));
+        when(mSelector.getModel(false)).thenReturn(mRegularModel);
+        when(mSelector.getModel(true)).thenReturn(mPrivateModel);
         when(mSelector.getCurrentTabModelSupplier()).thenReturn(mCurrentModel);
         when(mSelector.getCurrentTabSupplier()).thenReturn(mCurrentTab);
         when(mSelector.getModelForTabId(REGULAR_ID)).thenReturn(mRegularModel);
@@ -123,9 +126,7 @@ public class ChromiumBrowserControllerTest {
 
         assertEquals(BrowserMode.INCOGNITO, ready().getMode());
         assertEquals(List.of(new BrowserTabId(PRIVATE_ID)), ready().getTabs());
-        assertEquals(
-                List.of(new BrowserTabId(REGULAR_ID), new BrowserTabId(PRIVATE_ID)),
-                ready().getOverviewTabs());
+        assertEquals(List.of(new BrowserTabId(PRIVATE_ID)), ready().getOverviewTabs());
         assertEquals(new BrowserTabId(PRIVATE_ID), ready().getActivePage().getTabId());
         assertEquals(
                 BrowserCommandResult.SUBMITTED,
@@ -182,7 +183,7 @@ public class ChromiumBrowserControllerTest {
     }
 
     @Test
-    public void closesAllTabsInBothModelsAndKeepsPrivateTabsOutOfRestore() {
+    public void closeAllTabsOnlyClosesTheSelectedModel() {
         completeRestore();
         var regularRemover = mock(TabRemover.class);
         var privateRemover = mock(TabRemover.class);
@@ -190,9 +191,32 @@ public class ChromiumBrowserControllerTest {
         when(mPrivateModel.getTabRemover()).thenReturn(privateRemover);
         assertEquals(BrowserCommandResult.SUBMITTED, mController.closeAllTabs());
         verify(regularRemover).closeTabs(TabClosureParams.closeAllTabs().build(), true);
+        verifyNoInteractions(privateRemover);
+        mCurrentModel.set(mPrivateModel);
+        mCurrentTab.set(mPrivateTab);
+        drainMainThread();
+        assertEquals(BrowserCommandResult.SUBMITTED, mController.closeAllTabs());
         verify(privateRemover).closeTabs(
                 TabClosureParams.closeAllTabs().allowUndo(false).saveToTabRestoreService(false)
                         .build(), true);
+    }
+
+    @Test
+    public void leavingPrivateModeDiscardsTheSessionWithoutUndo() {
+        completeRestore();
+        var privateRemover = mock(TabRemover.class);
+        when(mPrivateModel.getTabRemover()).thenReturn(privateRemover);
+        mCurrentModel.set(mPrivateModel);
+        mCurrentTab.set(mPrivateTab);
+        drainMainThread();
+        mCurrentModel.set(mRegularModel);
+        mCurrentTab.set(mRegularTab);
+        drainMainThread();
+
+        assertEquals(List.of(new BrowserTabId(REGULAR_ID)), ready().getOverviewTabs());
+        verify(privateRemover).closeTabs(
+                TabClosureParams.closeAllTabs().allowUndo(false).saveToTabRestoreService(false)
+                        .build(), false);
     }
 
     @Test

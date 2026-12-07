@@ -34,7 +34,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
@@ -100,7 +99,7 @@ internal class AeriBookmarkLibrary(
     private val faviconSession = lazy {
         search.createSuggestions(BrowserController.BrowserMode.REGULAR) { _, _, _, _ -> }
     }
-    private val dialog = if (overview == null) ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar) else null
+    private val dialog = if (overview == null) AeriUi.dialog(activity) else null
     private val root = column()
     private var hostWindow: Window? = null
     private var closed = false

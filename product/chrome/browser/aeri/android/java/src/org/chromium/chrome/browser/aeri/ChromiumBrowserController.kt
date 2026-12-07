@@ -111,6 +111,16 @@ class ChromiumBrowserController(
         BrowserCommandResult.SUBMITTED
     }
 
+    override fun selectMode(mode: BrowserMode) = withModel { current ->
+        val incognito = mode == BrowserMode.INCOGNITO
+        if (current.isOffTheRecord != incognito) {
+            if (incognito) closePrivateSession()
+            selector.selectModel(incognito)
+            publishState()
+        }
+        BrowserCommandResult.SUBMITTED
+    }
+
     fun findTab(id: Int): Tab? =
         readyModel()?.let { (it.getTabById(id) ?: selector.getTabById(id)).available() }
 
@@ -152,18 +162,23 @@ class ChromiumBrowserController(
         BrowserCommandResult.SUBMITTED
     }
 
-    override fun closeAllTabs() = withModel {
-        val models = selector.models.sortedByDescending { it.isOffTheRecord }
-        if (models.none { tabIds(it).isNotEmpty() }) return@withModel BrowserCommandResult.TAB_UNAVAILABLE
-        for (model in models) {
-            if (tabIds(model).isEmpty()) continue
-            val closure = TabClosureParams.closeAllTabs()
-                .allowUndo(!model.isOffTheRecord)
-                .saveToTabRestoreService(!model.isOffTheRecord)
-                .build()
-            model.tabRemover.closeTabs(closure, /* allowDialog= */ true)
-        }
+    override fun closeAllTabs() = withModel { model ->
+        if (tabIds(model).isEmpty()) return@withModel BrowserCommandResult.TAB_UNAVAILABLE
+        model.tabRemover.closeTabs(
+            TabClosureParams.closeAllTabs().allowUndo(!model.isOffTheRecord)
+                .saveToTabRestoreService(!model.isOffTheRecord).build(),
+            /* allowDialog= */ true,
+        )
         BrowserCommandResult.SUBMITTED
+    }
+
+    private fun closePrivateSession() {
+        val model = selector.getModel(/* incognito= */ true)
+        if (tabIds(model).isEmpty()) return
+        model.tabRemover.closeTabs(
+            TabClosureParams.closeAllTabs().allowUndo(false).saveToTabRestoreService(false).build(),
+            /* allowDialog= */ false,
+        )
     }
 
     override fun goBack() = withActiveTab(Tab::canGoBack, Tab::goBack)
@@ -202,11 +217,12 @@ class ChromiumBrowserController(
     private fun publishState() {
         val model = readyModel() ?: return
         val mode = if (model.isOffTheRecord) BrowserMode.INCOGNITO else BrowserMode.REGULAR
+        if (mode == BrowserMode.REGULAR && (mutableState.value as? BrowserState.Ready)?.mode == BrowserMode.INCOGNITO) {
+            // External intents and Chromium controls can also change the selected model.
+            closePrivateSession()
+        }
         val placeholders = mutableSetOf<BrowserTabId>()
         val tabs = tabIds(model, placeholders)
-        val otherTabs = selector.models.firstOrNull { it.isOffTheRecord != model.isOffTheRecord }
-            ?.let { tabIds(it, placeholders) }.orEmpty()
-        val overviewTabs = if (model.isOffTheRecord) otherTabs + tabs else tabs + otherTabs
         val activePage = model.currentTabSupplier.get().available()?.let { tab ->
             val id = BrowserTabId(tab.id)
             if (id !in tabs) return@let null
@@ -220,7 +236,8 @@ class ChromiumBrowserController(
             )
         }
         mutableState.value = BrowserState.Ready(
-            mode, tabs, activePage, overviewTabs, lastBackgroundLinkTab?.takeIf { it in tabs }, placeholders,
+            mode, tabs, activePage, lastBackgroundLinkTab = lastBackgroundLinkTab?.takeIf { it in tabs },
+            newTabIds = placeholders,
         )
     }
 

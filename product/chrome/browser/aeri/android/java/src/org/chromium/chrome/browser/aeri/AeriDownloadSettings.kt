@@ -16,7 +16,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -41,7 +40,7 @@ class AeriDownloadSettings private constructor(
         fun setAutoOpenPdf(enabled: Boolean)
     }
 
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar)
+    private val dialog = AeriUi.dialog(activity)
     private val root = column().apply { setBackgroundColor(AeriUi.color(activity, AeriUi.SURFACE)) }
     private var showingLocations = false
     private var generation = 0

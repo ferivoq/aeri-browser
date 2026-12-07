@@ -12,11 +12,13 @@ internal object AeriDocumentAppearance {
         origin: String,
         night: Boolean,
         selectors: List<String>,
+        adUpdate: Array<String>?,
         hidden: List<String>,
         appearance: AeriSiteAppearance,
         context: Context,
         refresh: Boolean,
-    ) = documentScript(origin, appearance, context, refresh, force = night || selectors.isNotEmpty() || hidden.isNotEmpty(), extra = """
+    ) = documentScript(origin, appearance, context, refresh, adUpdate,
+        force = night || selectors.isNotEmpty() || adUpdate != null || hidden.isNotEmpty(), extra = """
             const bannerCss = ${JSONObject.quote(selectors.distinct()
                 .filterNot { "/*" in it }
                 .joinToString("\n") { it + "{display:none!important}" })};
@@ -57,6 +59,7 @@ internal object AeriDocumentAppearance {
         appearance: AeriSiteAppearance,
         context: Context,
         refresh: Boolean = false,
+        adUpdate: Array<String>? = null,
         force: Boolean = false,
         extra: String = "",
     ): String {
@@ -67,7 +70,7 @@ internal object AeriDocumentAppearance {
         val scale = appearance.textSize / 100f
         return """
         (() => {
-            if (location.origin !== ${JSONObject.quote(origin)} || !document.documentElement) return false;
+            if (location.origin !== ${JSONObject.quote(origin)}) return false;
             let state = globalThis.aeriDocumentAppearance;
             const font = $font;
             const tint = ${tint?.let(JSONObject::quote) ?: "null"};
@@ -77,13 +80,16 @@ internal object AeriDocumentAppearance {
             if (!state) {
                 state = {
                     banners: new CSSStyleSheet(), hidden: new CSSStyleSheet(),
-                    colors: new CSSStyleSheet(), text: new CSSStyleSheet(),
+                    colors: new CSSStyleSheet(), text: new CSSStyleSheet(), ads: new CSSStyleSheet(),
                 };
                 globalThis.aeriDocumentAppearance = state;
                 document.adoptedStyleSheets = [
-                    ...document.adoptedStyleSheets, state.colors, state.text, state.banners, state.hidden
+                    ...document.adoptedStyleSheets, state.colors, state.text, state.banners,
+                    state.ads, state.hidden
                 ];
             }
+            ${adUpdate?.let(AeriAdCosmetics::updateScript).orEmpty()}
+            if (!document.documentElement) return false;
             $extra
 
             ${if (recolor) """

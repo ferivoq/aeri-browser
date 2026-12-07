@@ -258,12 +258,16 @@ def exercise_new_tab(device, base):
         else:
             device.run("shell", "am", "start", "-W", "-a",
                        "org.chromium.chrome.browser.incognito.OPEN_PRIVATE_TAB", "-p", PACKAGE)
-        mode_switch = "Turn off incognito search" if incognito else "Turn on incognito search"
+        mode_switch = "Exit Incognito and close private tabs" if incognito else "Enter Incognito"
         nodes = device.wait(f"{action} opens Aeri Search in the requested mode",
                             lambda ns: input_field(ns) and control(ns, mode_switch))
         assert not any(n.get("resource-id", "").split("/")[-1] in stock_ids for n in nodes)
         device.capture("search-" + action.lower().replace(" ", "-"))
         device.tap(control(nodes, "Close search"))
+        if incognito:
+            nodes = device.wait("private session stays active after closing Search",
+                                lambda ns: control(ns, mode_switch) and input_field(ns) is None)
+            device.tap(control(nodes, mode_switch))
         nodes = device.wait("cancel returns directly to the original page",
                             returned_to_page)
 

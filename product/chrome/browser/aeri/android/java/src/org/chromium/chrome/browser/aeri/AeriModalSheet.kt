@@ -19,7 +19,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -116,7 +115,7 @@ internal class AeriModalSheet(
         addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(sheet, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
     }
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar)
+    private val dialog = AeriUi.dialog(activity)
     private var closing = false
 
     init {

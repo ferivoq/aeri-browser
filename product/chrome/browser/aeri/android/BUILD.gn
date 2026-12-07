@@ -36,6 +36,7 @@ android_library("java") {
   sources = [
     "java/src/org/chromium/chrome/browser/aeri/AeriAdBlock.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriAdBlockBridge.java",
+    "java/src/org/chromium/chrome/browser/aeri/AeriAdCosmetics.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriAi.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriAiHistory.kt",
     "java/src/org/chromium/chrome/browser/aeri/AeriAiPanel.kt",

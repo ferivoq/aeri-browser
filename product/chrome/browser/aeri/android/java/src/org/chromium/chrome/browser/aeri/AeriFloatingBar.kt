@@ -99,6 +99,7 @@ internal class AeriFloatingBar(
     private var revealAfterIme = false
     private var pillInset = 0
     private var contents: WebContents? = null
+    private var privateMode = false
     private var trackingTouch = false
     private var dragging = false
     private var startX = 0f
@@ -152,14 +153,21 @@ internal class AeriFloatingBar(
     }
 
     fun applyAppearance() {
-        val color = AeriUi.color(activity, AeriUi.PRIVATE_SURFACE)
+        val color = if (privateMode) AeriUi.barSurface(activity, true)
+            else AeriUi.color(activity, AeriUi.PRIVATE_SURFACE)
         scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(ColorUtils.setAlphaComponent(color, 0), ColorUtils.setAlphaComponent(color, 205)))
-        chip.background = LayerDrawable(arrayOf(AeriUi.surface(activity, AeriUi.SURFACE, 29)))
+        chip.background = LayerDrawable(arrayOf(AeriUi.surface(activity, AeriUi.barSurface(activity, privateMode), 29)))
         address.background = LayerDrawable(arrayOf(AeriUi.ripple(activity, Color.TRANSPARENT, 27)))
         applyPillInset()
         label.setTextColor(AeriUi.color(activity, AeriUi.TEXT))
         renderIcon()
+    }
+
+    fun setPrivateMode(value: Boolean) {
+        if (privateMode == value) return
+        privateMode = value
+        applyAppearance()
     }
 
     fun setPage(host: String, icon: Bitmap?) {
@@ -452,7 +460,8 @@ internal class AeriFloatingBar(
 
     private fun renderIcon() {
         val image = favicon
-        if (image != null) siteIcon.setImageBitmap(image)
+        if (privateMode) siteIcon.setImageDrawable(AeriUi.icon(activity, AeriUi.Icon.EYES_FILLED, 18))
+        else if (image != null) siteIcon.setImageBitmap(image)
         else siteIcon.setImageDrawable(AeriUi.icon(activity, AeriUi.Icon.GLOBE, 18))
     }
 

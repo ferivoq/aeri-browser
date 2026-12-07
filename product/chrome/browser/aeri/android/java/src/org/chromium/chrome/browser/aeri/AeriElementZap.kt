@@ -23,7 +23,6 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.activity.ComponentDialog
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -48,7 +47,7 @@ internal class AeriElementZap(
     private val applyRules: () -> Unit,
     onClose: () -> Unit,
 ) {
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar)
+    private val dialog = AeriUi.dialog(activity)
     private val origin = JSONObject.quote(site.origin.trimEnd('/'))
     private val token = JSONObject.quote(UUID.randomUUID().toString())
     private val root = FrameLayout(activity)

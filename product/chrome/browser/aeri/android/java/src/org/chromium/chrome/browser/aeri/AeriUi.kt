@@ -3,6 +3,8 @@
 
 package org.chromium.chrome.browser.aeri
 
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -16,7 +18,11 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -26,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.Switch
 import android.widget.TextView
+import androidx.activity.ComponentDialog
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -47,6 +54,11 @@ internal fun View.setOnClickWithHaptic(listener: (View) -> Unit) {
 internal object AeriUi {
     const val SURFACE = 0xff2d2e32.toInt()
     const val PRIVATE_SURFACE = 0xff202127.toInt()
+    const val INCOGNITO_BACKGROUND = 0xff21172f.toInt()
+    const val INCOGNITO_SURFACE = 0xff302047.toInt()
+    const val INCOGNITO_FIELD = 0xff443160.toInt()
+    const val INCOGNITO_PILL = 0xff6845a3.toInt()
+    const val INCOGNITO_ICON = 0xffe6d8ff.toInt()
     const val GROUP = 0xff3d3e42.toInt()
     const val FIELD = 0xff4f5052.toInt()
     const val PILL = 0xff626365.toInt()
@@ -66,6 +78,57 @@ internal object AeriUi {
     const val SHEET_OPEN_DURATION_MS = 395L
 
     fun sheetOpeningMotion() = PathInterpolator(0.28f, 0f, 0.26f, 1f)
+
+    fun dialog(activity: Activity, theme: Int = android.R.style.Theme_Material_NoActionBar) =
+        ComponentDialog(activity, theme).apply {
+            syncDialogPrivacy(activity, window)
+            setOnShowListener { syncDialogPrivacy(activity, window) }
+        }
+
+    fun syncDialogPrivacy(activity: Activity, window: Window?, incognito: Boolean = false) {
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        val secure = incognito || activity.window.attributes.flags and flag != 0
+        window?.setFlags(if (secure) flag else 0, flag)
+        window?.let { coverUnfocusedWindow(activity, it, secure) }
+    }
+
+    // Some launchers render the live window while entering Recents, bypassing saved snapshots.
+    fun coverUnfocusedWindow(activity: Activity, window: Window, enabled: Boolean) {
+        val decor = window.peekDecorView() as? ViewGroup ?: return
+        val existing = decor.getTag(R.id.aeri_private_window_cover) as? PrivateWindowCover
+        if (enabled && existing == null) {
+            val cover = PrivateWindowCover(activity, decor)
+            decor.setTag(R.id.aeri_private_window_cover, cover)
+            decor.viewTreeObserver.addOnWindowFocusChangeListener(cover)
+            cover.onWindowFocusChanged(decor.hasWindowFocus())
+        } else if (!enabled && existing != null) {
+            decor.viewTreeObserver.removeOnWindowFocusChangeListener(existing)
+            existing.remove()
+            decor.setTag(R.id.aeri_private_window_cover, null)
+        }
+    }
+
+    private class PrivateWindowCover(activity: Activity, private val decor: ViewGroup) :
+        ViewTreeObserver.OnWindowFocusChangeListener {
+        private val mask = View(activity).apply {
+            setBackgroundColor(barSurface(activity, true))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+
+        init {
+            decor.addView(mask, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            if (!hasFocus) mask.bringToFront()
+            mask.visibility = if (hasFocus) View.GONE else View.VISIBLE
+        }
+
+        fun remove() {
+            decor.removeView(mask)
+        }
+    }
 
     enum class Icon(val drawableId: Int) {
         TABS(R.drawable.aeri_material_tabs),
@@ -169,6 +232,46 @@ internal object AeriUi {
     fun accent(context: Context) = color(context, ACCENT)
     fun onAccent(context: Context) = color(context, ON_ACCENT)
     fun onPill(context: Context) = color(context, ON_PILL)
+
+    fun barSurface(context: Context, incognito: Boolean): Int =
+        if (incognito) INCOGNITO_SURFACE else color(context, SURFACE)
+
+    fun barPill(context: Context, incognito: Boolean): Int =
+        if (incognito) INCOGNITO_PILL else color(context, PILL)
+
+    fun incognitoBackdrop() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(INCOGNITO_SURFACE, INCOGNITO_BACKGROUND))
+
+    class BrowsingModeMotion(private val render: (Float) -> Unit) {
+        var progress = 0f
+            private set
+        private var animator: ValueAnimator? = null
+
+        fun show(incognito: Boolean, animated: Boolean) {
+            cancel()
+            val target = if (incognito) 1f else 0f
+            if (animated && progress != target && ValueAnimator.areAnimatorsEnabled()) {
+                render(progress)
+                animator = ValueAnimator.ofFloat(progress, target).apply {
+                    duration = 300L
+                    interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                    addUpdateListener {
+                        progress = it.animatedValue as Float
+                        render(progress)
+                    }
+                    start()
+                }
+            } else {
+                progress = target
+                render(target)
+            }
+        }
+
+        fun cancel() {
+            animator?.cancel()
+            animator = null
+        }
+    }
 
     fun aiSurfaceTop(context: Context, summary: Boolean) =
         ColorUtils.blendARGB(color(context, PRIVATE_SURFACE), color(context, PLUM),

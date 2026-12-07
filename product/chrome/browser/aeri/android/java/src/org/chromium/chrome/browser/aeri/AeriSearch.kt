@@ -35,8 +35,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -56,6 +56,7 @@ internal class AeriSearch(
     initialText: String,
     initialMode: BrowserMode,
     private val actions: AeriToolbar.SearchActions,
+    private val onModeChanged: (BrowserMode) -> Boolean,
     private val querySuggestions: (String, BrowserMode, List<AeriToolbar.Suggestion>, List<AeriToolbar.Suggestion>) ->
         List<AeriToolbar.Suggestion>,
     private val submit: (String, Long, Boolean, BrowserMode, (Boolean) -> Unit) -> Unit,
@@ -70,7 +71,8 @@ internal class AeriSearch(
 
     private var mode = initialMode
     private var regularDraft = ""
-    private val dialog = ComponentDialog(activity, android.R.style.Theme_Material_NoActionBar).apply {
+    private var changingMode = false
+    private val dialog = AeriUi.dialog(activity).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setOnDismissListener { finish() }
     }
@@ -88,8 +90,18 @@ internal class AeriSearch(
         alpha = 0f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val privateBackdrop = View(activity).apply {
+        background = AeriUi.incognitoBackdrop()
+        alpha = 0f
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val searchColor = AeriUi.color(activity, AeriUi.SURFACE)
+    private val fieldColor = AeriUi.color(activity, AeriUi.FIELD)
+    private val iconColor = AeriUi.color(activity, AeriUi.TEXT)
+    private val sheetSurface = AeriUi.surface(activity, searchColor, AeriUi.SHEET_RADIUS, topOnly = true)
+    private val fieldSurface = AeriUi.surface(activity, fieldColor, 28)
     private val sheet = View(activity).apply {
-        background = AeriUi.surface(activity, AeriUi.SURFACE, AeriUi.SHEET_RADIUS, topOnly = true)
+        background = sheetSurface
         alpha = 0f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -114,7 +126,10 @@ internal class AeriSearch(
         setText(initialText)
         selectAll()
     }
-    private val field = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val field = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = fieldSurface
+    }
     private val eyes = AeriUi.button(activity, Icon.EYES, R.string.aeri_enter_incognito, onClick = ::toggleMode)
     private val privateHint = AeriUi.text(activity, 16f, AeriUi.MUTED).apply {
         setText(R.string.aeri_search_incognito)
@@ -130,11 +145,17 @@ internal class AeriSearch(
         itemAnimator = null
         isVerticalScrollBarEnabled = false
     }
+    private val resultArea = FrameLayout(activity).apply {
+        addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(privateHint, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
+    }
+    private val modeMotion = AeriUi.BrowsingModeMotion(::renderModeFrame)
     private val position = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP)
     private val suggestions = Runnable { requestSuggestions() }
     private var presentedQuery: String? = null
     private var previousCompletions = emptyList<AeriToolbar.Suggestion>()
-    private var pins = emptyList<AeriToolbar.Suggestion>()
+    private var regularPins = emptyList<AeriToolbar.Suggestion>()
+    private var recentHistory: List<AeriToolbar.Suggestion>? = null
     private var displayedSuggestions = emptyList<DisplaySuggestion>()
     private var hasHistory = false
     private var session: AeriToolbar.SuggestionSession? = null
@@ -174,10 +195,7 @@ internal class AeriSearch(
             addView(clearOrClose, target())
         }
         panel.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)))
-        panel.addView(FrameLayout(activity).apply {
-            addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(privateHint, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
-        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply {
+        panel.addView(resultArea, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply {
             topMargin = dp(12)
         })
         updateModeAppearance()
@@ -203,7 +221,7 @@ internal class AeriSearch(
 
             override fun afterTextChanged(text: Editable?) {
                 updateClearLabel(clearOrClose)
-                if (closing || isSubmitting) return
+                if (closing || isSubmitting || changingMode) return
                 val query = currentQuery()
                 if (query.isEmpty()) previousCompletions = emptyList()
                 if (query != presentedQuery || query.startsWith('!')) showLocalSuggestions(query)
@@ -213,6 +231,7 @@ internal class AeriSearch(
         })
         updateClearLabel(clearOrClose)
         root.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(privateBackdrop, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(sheet, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(panel, position)
         panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyTranslation() }
@@ -355,39 +374,43 @@ internal class AeriSearch(
 
     private fun toggleMode() {
         if (closing || isSubmitting || backGestureActive) return
-        if (mode == BrowserMode.REGULAR && !actions.isIncognitoAvailable()) return
+        val next = if (mode == BrowserMode.REGULAR) BrowserMode.INCOGNITO else BrowserMode.REGULAR
+        if (!onModeChanged(next)) return
         scroll.removeCallbacks(suggestions)
         session?.close()
         session = null
-        pins = emptyList()
-        displayedSuggestions = emptyList()
         previousCompletions = emptyList()
-        hasHistory = false
         presentedQuery = null
-        if (mode == BrowserMode.INCOGNITO) {
-            mode = BrowserMode.REGULAR
-            input.setText(regularDraft)
-            input.setSelection(input.length())
-        } else {
-            regularDraft = input.text.toString()
-            mode = BrowserMode.INCOGNITO
-        }
-        updateModeAppearance()
+        results.submitList(null)
+        if (mode == BrowserMode.REGULAR) regularDraft = input.text.toString()
+        mode = next
+        changingMode = true
+        input.setText(if (mode == BrowserMode.REGULAR) regularDraft else "")
+        input.setSelection(input.length())
+        changingMode = false
+        updateModeAppearance(animated = true)
         startSuggestions()
     }
 
-    private fun updateModeAppearance() {
+    private fun updateModeAppearance(animated: Boolean = false) {
         val privateSearch = mode == BrowserMode.INCOGNITO
-        sheet.background = AeriUi.surface(
-            activity, if (privateSearch) AeriUi.PRIVATE_SURFACE else AeriUi.SURFACE,
-            AeriUi.SHEET_RADIUS, topOnly = true,
-        )
-        field.background = AeriUi.surface(activity, if (privateSearch) AeriUi.GROUP else AeriUi.FIELD, 28)
+        AeriUi.syncDialogPrivacy(activity, dialog.window, privateSearch)
         eyes.setImageDrawable(AeriUi.icon(activity, if (privateSearch) Icon.EYES_FILLED else Icon.EYES))
         eyes.contentDescription = activity.getString(
             if (privateSearch) R.string.aeri_exit_incognito else R.string.aeri_enter_incognito,
         )
         input.setHint(if (privateSearch) R.string.aeri_search_incognito_hint else R.string.aeri_search_hint)
+        modeMotion.show(privateSearch, animated)
+    }
+
+    private fun renderModeFrame(fraction: Float) {
+        val delta = if (mode == BrowserMode.INCOGNITO) 1f - fraction else -fraction
+        privateBackdrop.alpha = fraction
+        sheetSurface.setColor(ColorUtils.blendARGB(searchColor, AeriUi.INCOGNITO_SURFACE, fraction))
+        fieldSurface.setColor(ColorUtils.blendARGB(fieldColor, AeriUi.INCOGNITO_FIELD, fraction))
+        eyes.imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(iconColor, AeriUi.INCOGNITO_ICON, fraction))
+        resultArea.translationY = dp(14) * delta
+        resultArea.alpha = 1f - 0.45f * kotlin.math.abs(delta)
     }
 
     private fun startSuggestions() {
@@ -395,17 +418,22 @@ internal class AeriSearch(
         fun active() = generation == suggestionGeneration && dialog.isShowing && !closing && !isSubmitting
         session = actions.createSuggestions(mode) { query, autocomplete, history, isFinal ->
             if (active() && currentQuery() == query && !isBangInput(query)) {
+                if (query.isEmpty()) {
+                    recentHistory = history
+                    showRecentHistory()
+                    return@createSuggestions
+                }
                 val completions = autocomplete.filter { it.isQuery && !it.value.equals(query, ignoreCase = true) }
                 val refreshing = query.isNotEmpty() && !isFinal && completions.isEmpty()
                 if (!refreshing) previousCompletions = completions
                 renderSuggestions(query, querySuggestions(query, mode, autocomplete, history),
-                    if (refreshing) previousCompletions else emptyList(), history.isNotEmpty())
+                    if (refreshing) previousCompletions else emptyList())
             }
         }
         if (mode != BrowserMode.INCOGNITO) {
             actions.loadPins(Callback { saved ->
                 if (!active()) return@Callback
-                pins = AeriPreferences(activity).orderedPins(saved)
+                regularPins = AeriPreferences(activity).orderedPins(saved)
                 if (currentQuery().isEmpty()) submitRows(showSections = true)
             })
         }
@@ -510,6 +538,7 @@ internal class AeriSearch(
     }
 
     private fun finish() {
+        modeMotion.cancel()
         animator?.removeAllListeners()
         animator?.cancel()
         animator = null
@@ -612,7 +641,17 @@ internal class AeriSearch(
         if (!isBangInput(query)) session?.update(query)
     }
 
+    private fun showRecentHistory() {
+        val history = if (mode == BrowserMode.REGULAR) recentHistory else emptyList()
+        val rows = history?.let { querySuggestions("", mode, emptyList(), it) }.orEmpty()
+        renderSuggestions("", rows, emptyList(), historyAvailable = history == null || history.isNotEmpty())
+    }
+
     private fun showLocalSuggestions(query: String) {
+        if (query.isEmpty()) {
+            showRecentHistory()
+            return
+        }
         val draft = bangDraft()
         if (draft != null) {
             val matches = matchingBangs(draft).map { shortcut ->
@@ -672,13 +711,14 @@ internal class AeriSearch(
     private fun submitRows(showSections: Boolean) {
         privateHint.visibility = if (showSections && mode == BrowserMode.INCOGNITO) View.VISIBLE else View.GONE
         val query = currentQuery()
+        val pins = if (mode == BrowserMode.REGULAR) regularPins else emptyList()
         results.submitList(buildList {
             if (showSections && pins.isNotEmpty()) add(PinnedSection(pins))
             val rows = if (showSections && pins.isNotEmpty()) {
                 val pinnedUrls = pins.mapTo(HashSet(), AeriToolbar.Suggestion::value)
                 displayedSuggestions.filterNot { it.match.value in pinnedUrls }
             } else displayedSuggestions
-            if (showSections && hasHistory && rows.isNotEmpty()) add(HistoryHeading)
+            if (showSections && hasHistory && (rows.isNotEmpty() || recentHistory == null)) add(HistoryHeading)
             if (research != null && !showSections && mode == BrowserMode.REGULAR &&
                 !isBangInput(query) && !query.startsWith("https://") && !query.startsWith("http://")
             ) add(ResearchAction)
