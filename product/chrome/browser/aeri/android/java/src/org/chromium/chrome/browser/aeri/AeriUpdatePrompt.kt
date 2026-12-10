@@ -6,11 +6,7 @@ package org.chromium.chrome.browser.aeri
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +38,9 @@ internal class AeriUpdatePrompt(
     private val installed by lazy { AeriUpdates.installedVersion(activity) }
     private val preferences by lazy { activity.getSharedPreferences("aeri_updates", Context.MODE_PRIVATE) }
     private var scheduled: Job? = null
-    private var sheet: AeriModalSheet? = null
+    private val downloads by lazy { AeriUpdateDownload(activity.applicationContext) }
+    private var checkedTransfer = false
+    private var sheet: AeriUpdateSheet? = null
 
     fun schedule() {
         val version = installed ?: return
@@ -51,14 +49,26 @@ internal class AeriUpdatePrompt(
         val lastCheck = preferences.getLong("last_check", 0)
         val interval = if (preferences.getBoolean("check_succeeded", false)) CHECK_INTERVAL else RETRY_INTERVAL
         val needsCheck = !recentlyChecked(lastCheck, now, interval)
-        if (!needsCheck && !shouldShow(cachedRelease, version, now)) return
+        if (checkedTransfer && !needsCheck && !shouldShow(cachedRelease, version, now)) return
         scheduled = scope.launch {
             // Let startup, restored tabs and window transition animations finish.
             delay(1800)
             if (!canPresent() || checking) return@launch
+            val pending = try {
+                downloads.pending()
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            }
+            checkedTransfer = true
             if (needsCheck && preferences.getLong("last_check", 0) == lastCheck) refresh()
             val release = cachedRelease ?: return@launch
-            if (canPresent() && shouldShow(release, version, System.currentTimeMillis())) show(release)
+            if (canPresent() && shouldShow(release, version, System.currentTimeMillis()) &&
+                show(release, pending?.takeIf { it.version == release.version }, important = true)) {
+                preferences.edit().putString("reminded_version", release.version)
+                    .putLong("last_reminder", System.currentTimeMillis()).apply()
+            }
         }
     }
 
@@ -100,68 +110,20 @@ internal class AeriUpdatePrompt(
         }
     }
 
-    private fun show(release: AeriUpdates.Release) {
-        val title = R.string.aeri_update_important
-        val prompt = AeriModalSheet(activity, title) { sheet = null }
-        val dp = { value: Int -> AeriUi.dp(activity, value) }
-        prompt.body.setPaddingRelative(dp(AeriUi.MARGIN), dp(20), dp(AeriUi.MARGIN), dp(AeriUi.GAP))
-        prompt.body.addView(AeriUi.text(activity, 23f).apply {
-            setText(title)
-            isAccessibilityHeading = true
-        })
+    fun show(release: AeriUpdates.Release?, pending: AeriUpdateDownload.Pending?, important: Boolean = false): Boolean {
+        if (sheet != null || activity.isFinishing || activity.isDestroyed) return false
+        val version = release?.version ?: requireNotNull(pending).version
         val engine = VersionInfo.getProductVersion()
-        val description = if (with(AeriUpdates) { release.hasNewerEngine(engine) }) {
-            activity.getString(R.string.aeri_update_engine_available, release.version, release.engine)
+        val description = if (release != null && with(AeriUpdates) { release.hasNewerEngine(engine) }) {
+            activity.getString(R.string.aeri_update_engine_available, version, release.engine)
         } else {
-            activity.getString(R.string.aeri_update_available, release.version)
+            activity.getString(R.string.aeri_update_available, version)
         }
-        prompt.body.addView(AeriUi.text(activity, 16f, AeriUi.MUTED).apply {
-            text = description
-            setPadding(0, dp(9), 0, dp(12))
-        })
-        val status = AeriUi.text(activity, 14f, AeriUi.MUTED).apply {
-            text = android.text.format.Formatter.formatShortFileSize(activity, release.size)
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            setPadding(0, 0, 0, dp(12))
-        }
-        prompt.body.addView(status)
-
-        fun button(label: Int, primary: Boolean) = AeriUi.text(
-            activity, 15f, if (primary) AeriUi.onAccent(activity) else AeriUi.color(activity, AeriUi.TEXT),
-        ).apply {
-            setText(label)
-            gravity = Gravity.CENTER
-            isFocusable = true
-            minHeight = dp(AeriUi.TARGET)
-            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
-            background = AeriUi.ripple(activity,
-                if (primary) AeriUi.accent(activity) else AeriUi.color(activity, AeriUi.GROUP), 24)
-        }
-        val download = button(R.string.aeri_update_download, primary = true)
-        val later = button(R.string.aeri_update_later, primary = false)
-        later.setOnClickWithHaptic { prompt.dismiss() }
-        download.setOnClickWithHaptic {
-            download.isEnabled = false
-            scope.launch {
-                val started = AeriUpdates.download(activity.applicationContext, release)
-                if (sheet !== prompt) return@launch
-                status.setText(if (started) R.string.aeri_update_queued else R.string.aeri_update_failed)
-                if (started) {
-                    download.visibility = View.GONE
-                    later.setText(android.R.string.ok)
-                } else download.isEnabled = true
-            }
-        }
-        prompt.body.addView(LinearLayout(activity).apply {
-            addView(later, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(download, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.6f).apply {
-                marginStart = dp(8)
-            })
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        sheet = prompt
-        if (prompt.show()) {
-            preferences.edit().putString("reminded_version", release.version)
-                .putLong("last_reminder", System.currentTimeMillis()).apply()
-        } else sheet = null
+        val title = if (important) R.string.aeri_update_important else R.string.aeri_update_title
+        val installer = AeriUpdateSheet(activity, scope, release, pending, title, description) { sheet = null }
+        sheet = installer
+        if (installer.show()) return true
+        sheet = null
+        return false
     }
 }

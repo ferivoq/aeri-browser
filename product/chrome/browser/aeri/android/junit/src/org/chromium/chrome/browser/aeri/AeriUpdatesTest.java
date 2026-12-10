@@ -3,6 +3,8 @@
 
 package org.chromium.chrome.browser.aeri;
 
+import android.content.pm.PackageInfo;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
@@ -49,6 +51,30 @@ public class AeriUpdatesTest {
         assertEquals(APK, release.getFilename());
         assertEquals(URL, release.getUrl());
         assertEquals(321000123L, release.getSize());
+        assertEquals("ab".repeat(32), release.getSha256());
+    }
+
+    @Test
+    public void onlyInstallsNewerVersionOfTheSamePackageAsAdvertised() {
+        var installed = new PackageInfo();
+        installed.packageName = "org.aeribrowser";
+        installed.versionName = "0.9.9";
+        installed.setLongVersionCode(7);
+
+        var candidate = new PackageInfo();
+        candidate.packageName = installed.packageName;
+        candidate.versionName = "0.10.0";
+        candidate.setLongVersionCode(8);
+        var download = AeriUpdateDownload.Companion;
+        assertTrue(download.isUpgrade(installed, candidate, "0.10.0"));
+        assertFalse(download.isUpgrade(installed, candidate, "0.10.1"));
+        candidate.packageName = "org.aeribrowser.dev";
+        assertFalse(download.isUpgrade(installed, candidate, "0.10.0"));
+        candidate.packageName = installed.packageName;
+        candidate.setLongVersionCode(7);
+        assertFalse(download.isUpgrade(installed, candidate, "0.10.0"));
+        candidate.setLongVersionCode(6);
+        assertFalse(download.isUpgrade(installed, candidate, "0.10.0"));
     }
 
     @Test

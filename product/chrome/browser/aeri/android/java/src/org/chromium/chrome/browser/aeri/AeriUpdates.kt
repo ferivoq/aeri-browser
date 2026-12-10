@@ -3,12 +3,8 @@
 
 package org.chromium.chrome.browser.aeri
 
-import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.net.Uri
-import android.os.Environment
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -18,12 +14,14 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URL
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
 /** Release checks for the public Android distribution. */
 internal object AeriUpdates {
     private const val REPOSITORY = "ferivoq/aeri-browser"
     private const val MAX_METADATA_BYTES = 512 * 1024
+    internal const val MAX_APK_BYTES = 1024L * 1024 * 1024
     private val versionPattern = Regex("""(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}""")
     private val digestPattern = Regex("""sha256:[0-9a-f]{64}""", RegexOption.IGNORE_CASE)
 
@@ -36,6 +34,7 @@ internal object AeriUpdates {
         val filename: String,
         val url: String,
         val size: Long,
+        val sha256: String,
         val engine: String?,
         val important: Boolean,
     )
@@ -46,7 +45,7 @@ internal object AeriUpdates {
         X86_64("x86_64", "x86_64"),
     }
 
-    private fun preferredArchitecture() = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+    internal fun preferredArchitecture() = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
         Architecture.entries.firstOrNull { it.abi == abi }
     }
 
@@ -102,10 +101,11 @@ internal object AeriUpdates {
             if (asset.optString("name") != filename) continue
             val bytes = asset.opt("size")
             val size = if (bytes is Long) bytes else (bytes as? Int)?.toLong() ?: 0L
-            if (release != null || asset.optString("state") != "uploaded" || size <= 0 ||
+            val digest = asset.optString("digest")
+            if (release != null || asset.optString("state") != "uploaded" || size !in 1..MAX_APK_BYTES ||
                 asset.optString("browser_download_url") != url ||
-                !digestPattern.matches(asset.optString("digest"))) throw JSONException("Invalid release APK")
-            release = Release(version, filename, url, size, engine, important)
+                !digestPattern.matches(digest)) throw JSONException("Invalid release APK")
+            release = Release(version, filename, url, size, digest.substringAfter(':').lowercase(Locale.ROOT), engine, important)
         }
         return release ?: throw JSONException("Missing release APK")
     }
@@ -147,19 +147,4 @@ internal object AeriUpdates {
         }
     }
 
-    @SuppressLint("UseKtx") // Chromium's AndroidX dependency lacks the Core KTX extensions.
-    suspend fun download(context: Context, release: Release): Boolean = withContext(Dispatchers.IO) {
-        val manager = context.getSystemService(DownloadManager::class.java) ?: return@withContext false
-        try {
-            val request = DownloadManager.Request(Uri.parse(release.url))
-                .setTitle(release.filename)
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, release.filename)
-            manager.enqueue(request) > 0
-        } catch (_: RuntimeException) {
-            // The system Downloads provider or public destination can be unavailable.
-            false
-        }
-    }
 }

@@ -55,6 +55,7 @@ import org.chromium.chrome.browser.tab.TabObserver
 import org.chromium.chrome.browser.toolbar.bottom.BottomControlsContentDelegate
 import org.chromium.chrome.browser.toolbar.bottom.BottomControlsCoordinator.BottomControlsVisibilityController
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent
+import org.chromium.components.browser_ui.site_settings.SiteSettingsDelegate
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetObserver
 import org.chromium.components.embedder_support.util.UrlUtilities
@@ -135,6 +136,7 @@ class AeriToolbar(
     )
 
     interface PageActions {
+        fun siteSettingsDelegate(tab: Tab): SiteSettingsDelegate
         fun read(): PageOptions
         fun togglePin()
         fun run(action: Action)
@@ -157,6 +159,7 @@ class AeriToolbar(
         fun liveBounds(): Rect?
         fun awaitBrowsingFrame(id: Int, result: Runnable)
         fun pageColorChanged(tab: Tab, sampledColor: Int)
+        fun siteAppearanceColorChanged(tab: Tab, color: Int)
         fun showBrowsing()
         fun setSnackbarHost(view: ViewGroup?, bottomMargin: NonNullObservableSupplier<Int>)
         fun openDownloads()
@@ -383,9 +386,16 @@ class AeriToolbar(
             // An older preview's sampled header no longer describes this page. Let the
             // status bar use the renderer's new color without copying the viewport again.
             overviewActions.pageColorChanged(tab, Color.TRANSPARENT)
+            if (tab === visibleTab.get() && supportsSiteAppearance(tab)) {
+                val site = sitePolicy.site(tab.url, tab.isOffTheRecord) ?: return
+                if (usesRendererAppearanceColor(siteAppearance(tab, site))) {
+                    updateSiteAppearanceColor(tab, color)
+                }
+            }
         }
     }
     private var observedTab: Tab? = null
+    private var appearanceRequest = 0L
     private val onVisibleTabChanged = Callback<Tab?> { tab ->
         if (tab !== observedTab) {
             reader.dismissMenu()
@@ -1051,6 +1061,7 @@ class AeriToolbar(
             },
             openPage = ::openSavedPage,
             openDownloads = overviewActions::openDownloads,
+            showUpdate = { release, pending -> updatePrompt.show(release, pending) },
             onTabRestored = {
                 overviewActions.showBrowsing()
                 closeOverview()
@@ -1478,9 +1489,10 @@ class AeriToolbar(
     }
 
     private fun showSiteSettings(tab: Tab) {
-        if (siteSettings != null || tab !== visibleTab.get()) return
+        if (siteSettings != null || tab !== visibleTab.get() || activity.isFinishing || activity.isDestroyed) return
         val site = sitePolicy.site(tab.url, tab.isOffTheRecord) ?: return
-        val sheet = AeriSiteSettings(activity, tab, site, sitePolicy, AeriAdBlock.get(context), elementRules,
+        val sheet = AeriSiteSettings(activity, sheets, tab, site, sitePolicy, AeriAdBlock.get(context), elementRules,
+            siteSettingsDelegate = pageActions.siteSettingsDelegate(tab),
             isCurrent = { visibleTab.get() === tab && tab.url.origin.spec == site.origin && !tab.isDestroyed },
             openSiteAppearance = if (supportsSiteAppearance(tab)) ({ showSiteAppearance(tab) }) else null,
             appearanceChanged = { applySiteAppearance(tab) },
@@ -1488,7 +1500,10 @@ class AeriToolbar(
             onClose = { siteSettings = null; renderAiSwitch() },
         )
         siteSettings = sheet
-        if (!sheet.show()) siteSettings = null
+        if (!sheets.requestShowContent(sheet, /* animate= */ true)) {
+            sheet.dismiss()
+            siteSettings = null
+        }
         renderAiSwitch()
     }
 
@@ -1535,7 +1550,7 @@ class AeriToolbar(
                         val script = AeriDocumentAppearance.appearanceScript(
                             site.origin.trimEnd('/'), draft, context,
                         )
-                        overviewActions.evaluatePageScript(tab, script) { _ -> }
+                        applyDocumentAppearance(tab, draft, script)
                     }
                 }
             },
@@ -1559,11 +1574,17 @@ class AeriToolbar(
         )
     }
 
+    private fun siteAppearance(tab: Tab, site: AeriSitePolicy.Site) =
+        previewSiteAppearance?.takeIf { it.first === tab }?.second ?: sitePolicy.appearance(site)
+
+    private fun usesRendererAppearanceColor(appearance: AeriSiteAppearance) =
+        appearance.base == AeriSiteAppearance.Base.DARK && appearance.tint(context) == null
+
     private fun applySiteAppearance(tab: Tab, showSavedElements: Boolean = false, refresh: Boolean = false) {
         if (tab !== visibleTab.get() || tab.isDestroyed) return
         val site = sitePolicy.site(tab.url, tab.isOffTheRecord)
         val appearance = if (site != null && supportsSiteAppearance(tab)) {
-            previewSiteAppearance?.takeIf { it.first === tab }?.second ?: sitePolicy.appearance(site)
+            siteAppearance(tab, site)
         } else {
             AeriSiteAppearance.DEFAULT
         }
@@ -1582,7 +1603,27 @@ class AeriToolbar(
         val script = AeriDocumentAppearance.script(
             site.origin.trimEnd('/'), night, selectors, adUpdate, hidden, appearance, context, refresh,
         )
-        overviewActions.evaluatePageScript(tab, script) { _ -> }
+        applyDocumentAppearance(tab, appearance, script)
+    }
+
+    private fun applyDocumentAppearance(tab: Tab, appearance: AeriSiteAppearance, script: String) {
+        val request = ++appearanceRequest
+        val url = tab.url
+        val contents = tab.webContents
+        val rendererColor = usesRendererAppearanceColor(appearance)
+        overviewActions.evaluatePageScript(tab, script) { result ->
+            if (request != appearanceRequest || destroyRequested || tab !== visibleTab.get() ||
+                tab.isDestroyed || tab.url != url || tab.webContents !== contents
+            ) return@evaluatePageScript
+            val color = if (rendererColor) tab.backgroundColor else
+                result.toIntOrNull()?.takeIf { it in 0..0xffffff }?.or(Color.BLACK) ?: Color.TRANSPARENT
+            updateSiteAppearanceColor(tab, color)
+        }
+    }
+
+    private fun updateSiteAppearanceColor(tab: Tab, color: Int) {
+        overviewActions.siteAppearanceColorChanged(tab, color)
+        siteAppearanceSheet?.syncStatusBarIcons()
     }
 
     private fun showReaderAppearance(tab: Tab) {
@@ -2001,8 +2042,8 @@ class AeriToolbar(
 
     private fun renderBottomBar() {
         val sheet = sheets.currentSheetContent
-        val barSheet = sheet is AeriPageInfo || sheet is AeriPopupStyle.BarCoveringSheet
-        val covered = barFolded || contextMenu != null || search != null || pageInfo != null ||
+        val barSheet = sheet is AeriPageSheet || sheet is AeriPopupStyle.BarCoveringSheet
+        val covered = barFolded || contextMenu != null || search != null || pageInfo != null || siteSettings != null ||
             bookmarkLibrary?.coversLivePage == true || elementZap != null || barSheet
         val animateCover = !barFolded && !destroyRequested
         if (!usingFloatingBar) {
@@ -2017,7 +2058,7 @@ class AeriToolbar(
         // The overview draws a copy above its page transition. The live bar stays behind
         // the dialog for the initial frame and for the handoff back to the activity.
         val shown = isVisible && !pageFullscreen && !destroyRequested &&
-            siteSettings == null && settings == null &&
+            settings == null &&
             (sheet == null || barSheet)
         val tab = visibleTab.get()
         floatingBar.observe(tab?.takeUnless { it.isNativePage }?.webContents, barVisibility())

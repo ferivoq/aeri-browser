@@ -180,6 +180,10 @@ patches=(
   "$root/patches/0028-filter-script-popups.patch"
   "$root/patches/0029-refine-aeri-download-surfaces.patch"
   "$root/patches/0030-protect-aeri-private-recents.patch"
+  "$root/patches/0031-preserve-aeri-bottom-controls-color.patch"
+  "$root/patches/0032-match-site-appearance-status-bar.patch"
+  "$root/patches/0033-share-verified-update-with-android-installer.patch"
+  "$root/patches/0034-use-compatible-android-sdk-target.patch"
 )
 artifact="$state/apks/Chromium-$CHROMIUM_VERSION-arm64.apk"
 if [[ "$action" == build-aeri* ]]; then

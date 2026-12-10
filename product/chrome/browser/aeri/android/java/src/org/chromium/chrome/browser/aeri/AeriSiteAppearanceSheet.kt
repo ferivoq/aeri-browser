@@ -245,6 +245,8 @@ internal class AeriSiteAppearanceSheet(
     }
 
     fun show() = modal.show()
+    fun syncStatusBarIcons() = modal.syncStatusBarIcons()
+
     fun dismiss(animate: Boolean = true) {
         modal.body.removeCallbacks(livePreview)
         modal.dismiss(animate)

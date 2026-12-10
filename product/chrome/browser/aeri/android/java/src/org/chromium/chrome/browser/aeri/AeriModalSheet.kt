@@ -206,6 +206,14 @@ internal class AeriModalSheet(
         }
     }
 
+    fun syncStatusBarIcons() {
+        if (!dialog.isShowing || !fitBelowStatusBar) return
+        val window = dialog.window ?: return
+        WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars =
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .isAppearanceLightStatusBars
+    }
+
     private fun animateTo(offset: Float, scrimAlpha: Float, duration: Long, end: (() -> Unit)? = null) {
         val easing = DecelerateInterpolator()
         sheet.animate().translationY(offset).setDuration(duration).setInterpolator(easing)

@@ -76,6 +76,7 @@ internal class AeriSettings(
     private val openPage: (String) -> Unit,
     private val onTabRestored: () -> Unit,
     private val openDownloads: () -> Unit,
+    private val showUpdate: (AeriUpdates.Release?, AeriUpdateDownload.Pending?) -> Unit,
     private val onAppearanceChanged: () -> Unit,
     private val onBarBehaviorChanged: () -> Unit,
     private val onHiddenElementsChanged: () -> Unit,
@@ -1869,22 +1870,32 @@ internal class AeriSettings(
                     status.setText(R.string.aeri_update_current)
                 } else {
                     status.text = activity.getString(R.string.aeri_update_available, release.version)
-                    preference(offer, R.string.aeri_update_download, Icon.DOWNLOAD,
-                        summary = android.text.format.Formatter.formatShortFileSize(activity, release.size)) download@{
-                        if (updateJob?.isActive == true) return@download
-                        updateJob = work.launch {
-                            val started = AeriUpdates.download(activity.applicationContext, release)
-                            if (current(token)) {
-                                status.setText(if (started) R.string.aeri_update_queued else R.string.aeri_update_failed)
-                                if (started) offer.removeAllViews()
-                            }
-                        }
+                    preference(offer, R.string.aeri_update_action, Icon.DOWNLOAD,
+                        summary = android.text.format.Formatter.formatShortFileSize(activity, release.size)) {
+                        showUpdate(release, null)
                     }
                 }
             }
         }
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         rows.addView(offer)
+        val resumeOffer = column()
+        rows.addView(resumeOffer)
+        work.launch {
+            val pending = try {
+                AeriUpdateDownload(activity.applicationContext).pending()
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            }
+            if (current(token) && pending != null) {
+                preference(resumeOffer, R.string.aeri_update_continue, Icon.DOWNLOAD,
+                    summary = activity.getString(R.string.aeri_update_available, pending.version)) {
+                    showUpdate(null, pending)
+                }
+            }
+        }
     }
 
     private fun confirm(prompt: String, label: Int, accept: () -> Unit) {

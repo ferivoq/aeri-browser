@@ -16,12 +16,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import org.chromium.chrome.browser.aeri.AeriUi.Icon
 import org.chromium.chrome.browser.aeri.BrowserController.ActivePage
-import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent
 import org.chromium.components.browser_ui.bottomsheet.BottomSheetController
-import org.chromium.components.browser_ui.bottomsheet.BottomSheetType
 import org.chromium.components.embedder_support.util.UrlUtilities
 import org.chromium.url.GURL
 
@@ -47,7 +44,7 @@ internal class AeriPageInfo(
     private val blockingPaused: Boolean,
     private val reloadWithoutBlocking: (() -> Unit)?,
     private val onClosed: (AeriPageInfo) -> Unit,
-) : BottomSheetContent {
+) : AeriPageSheet(context, R.string.aeri_page_info, R.string.aeri_page_info_closed) {
     private var page = initialPage
     private var lastOptions: AeriToolbar.PageOptions? = null
     private val bookmark = option(Icon.BOOKMARK, R.string.aeri_add_bookmark).apply {
@@ -55,15 +52,6 @@ internal class AeriPageInfo(
             val link = AeriBookmarks.link(page.url, page.title) ?: return@setOnClickWithHaptic
             dismissAnd { addBookmark?.invoke(link) }
         }
-    }
-    private val body = column().apply {
-        setPadding(dp(AeriUi.MARGIN), dp(AeriUi.MARGIN), dp(AeriUi.MARGIN), dp(28))
-        background = AeriUi.surface(context, AeriUi.SURFACE, AeriUi.PAGE_INFO_RADIUS, topOnly = true)
-    }
-    private val scroll = ScrollView(context).apply {
-        isFillViewport = false
-        isVerticalScrollBarEnabled = false
-        addView(body, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
     private val back = AeriUi.button(context, Icon.BACK, R.string.aeri_go_back) {
         if (page.canGoBack) dismissAnd { controller.goBack() }
@@ -182,7 +170,7 @@ internal class AeriPageInfo(
                 },
             )
             val pageActions = listOfNotNull(
-                translate, zoom, desktopRow, saveForLater.takeIf { readingList != null },
+                translate, zoom, siteSettings, desktopRow, saveForLater.takeIf { readingList != null },
                 bookmark.takeIf { addBookmark != null },
                 zapElement?.let { action ->
                     option(Icon.BOLT, R.string.aeri_zap_element).apply {
@@ -194,7 +182,6 @@ internal class AeriPageInfo(
                         setOnClickWithHaptic { dismissAnd(action) }
                     }
                 },
-                siteSettings,
             )
             (readerOptions + pageActions).forEachIndexed { index, option ->
                 if (index != 0) addView(View(context).apply {
@@ -280,29 +267,7 @@ internal class AeriPageInfo(
 
     private fun act(action: AeriToolbar.Action) = dismissAnd { host.run(action) }
 
-    override fun getContentView(): View = scroll
-    override fun getToolbarView(): View? = null
-    override fun getVerticalScrollOffset() = scroll.scrollY
     override fun destroy() = onClosed(this)
-    @Deprecated("Used by Chromium when BottomSheetTypes is disabled")
-    @Suppress("DEPRECATION")
-    override fun getPriority() = BottomSheetContent.ContentPriority.HIGH
-    override fun getSheetType(): BottomSheetType =
-        BottomSheetType.Builder().setUserInitiated(true).setModal(true).build()
-    override fun swipeToDismissEnabled() = true
-    override fun coversBottomControls() = true
-    override fun shouldKeepBrowserControlsVisible() = false
-    override fun shouldRepositionSnackbars() = false
-    override fun supportsPredictiveBackDismissal() = true
-    override fun getOpeningAnimation() = BottomSheetContent.OpeningAnimation(
-        AeriUi.SHEET_OPEN_DURATION_MS, AeriUi.sheetOpeningMotion(),
-    )
-    override fun getSheetBackgroundColorOverride() = AeriUi.color(context, AeriUi.SURFACE)
-    override fun getHalfHeightRatio() = BottomSheetContent.HeightMode.DISABLED.toFloat()
-    override fun getFullHeightRatio() = BottomSheetContent.HeightMode.WRAP_CONTENT.toFloat()
-    override fun getSheetHalfHeightAccessibilityStringId() = R.string.aeri_page_info
-    override fun getSheetFullHeightAccessibilityStringId() = R.string.aeri_page_info
-    override fun getSheetClosedAccessibilityStringId() = R.string.aeri_page_info_closed
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }

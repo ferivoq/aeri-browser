@@ -1,0 +1,9 @@
+diff --git a/chrome/android/java/res_template/xml/file_paths.xml b/chrome/android/java/res_template/xml/file_paths.xml
+--- a/chrome/android/java/res_template/xml/file_paths.xml
++++ b/chrome/android/java/res_template/xml/file_paths.xml
+@@ -21,4 +21,5 @@
+          are allowed to save files elsewhere. -->
+     <external-path name="downloads" path="Download/" />
+     <external-files-path name="net_export" path="Download/net-export/" />
++    <external-files-path name="aeri_updates" path="aeri-updates/" />
+ </paths>

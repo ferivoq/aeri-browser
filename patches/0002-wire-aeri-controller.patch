@@ -219,7 +219,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import androidx.annotation.VisibleForTesting;
  import androidx.lifecycle.Lifecycle;
  import androidx.lifecycle.LifecycleObserver;
-@@ -97,6 +106,16 @@ import org.chromium.chrome.browser.accessibility.settings.CaretBrowsingDialog;
+@@ -97,6 +106,17 @@ import org.chromium.chrome.browser.accessibility.settings.CaretBrowsingDialog;
  import org.chromium.chrome.browser.actor.background_tabs.ActorTabStateHelper;
  import org.chromium.chrome.browser.actor.foreground_service.ActorForegroundServiceController;
  import org.chromium.chrome.browser.actor.notifications.ActorNotificationService;
@@ -230,13 +230,14 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
 +import org.chromium.chrome.browser.aeri.AeriSettingsActions;
 +import org.chromium.chrome.browser.aeri.AeriInternalPages;
 +import org.chromium.chrome.browser.aeri.AeriToolbar;
++import org.chromium.chrome.browser.site_settings.ChromeSiteSettingsDelegate;
 +import org.chromium.chrome.browser.aeri.AeriAppEntry;
 +import org.chromium.chrome.browser.aeri.BrowserController;
 +import org.chromium.chrome.browser.aeri.ChromiumBrowserController;
  import org.chromium.chrome.browser.app.ChromeActivity;
  import org.chromium.chrome.browser.app.appmenu.AppMenuPropertiesDelegateImpl;
  import org.chromium.chrome.browser.app.metrics.LaunchCauseMetrics;
-@@ -122,9 +141,13 @@ import org.chromium.chrome.browser.bookmarks.BookmarkModel;
+@@ -122,9 +142,13 @@ import org.chromium.chrome.browser.bookmarks.BookmarkModel;
  import org.chromium.chrome.browser.bookmarks.BookmarkOpenerImpl;
  import org.chromium.chrome.browser.bookmarks.BookmarkPane;
  import org.chromium.chrome.browser.bookmarks.BookmarkUtils;
@@ -250,7 +251,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.compositor.CompositorViewHolder;
  import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChrome;
  import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChromePhone;
-@@ -161,9 +184,12 @@ import org.chromium.chrome.browser.flags.ChromeSwitches;
+@@ -161,9 +185,12 @@ import org.chromium.chrome.browser.flags.ChromeSwitches;
  import org.chromium.chrome.browser.gesturenav.NavigationSheet;
  import org.chromium.chrome.browser.glic.GlicKeyedService;
  import org.chromium.chrome.browser.glic.toolbar_button.GlicButtonDelegate;
@@ -263,7 +264,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.history.HistoryTabHelper;
  import org.chromium.chrome.browser.homepage.HomepageManager;
  import org.chromium.chrome.browser.hub.DefaultPaneOrderController;
-@@ -238,7 +264,12 @@ import org.chromium.chrome.browser.preferences.Pref;
+@@ -238,7 +265,12 @@ import org.chromium.chrome.browser.preferences.Pref;
  import org.chromium.chrome.browser.price_change.PriceChangeModuleBuilder;
  import org.chromium.chrome.browser.price_tracking.PriceDropNotificationManagerFactory;
  import org.chromium.chrome.browser.profiles.OtrProfileId;
@@ -276,7 +277,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.profiles.ProfileManager;
  import org.chromium.chrome.browser.profiles.ProfileProvider;
  import org.chromium.chrome.browser.quick_delete.QuickDeleteController;
-@@ -246,13 +277,17 @@ import org.chromium.chrome.browser.quick_delete.QuickDeleteControllerProvider;
+@@ -246,13 +278,17 @@ import org.chromium.chrome.browser.quick_delete.QuickDeleteControllerProvider;
  import org.chromium.chrome.browser.quick_delete.QuickDeleteDelegateImpl;
  import org.chromium.chrome.browser.quick_delete.QuickDeleteMetricsDelegate;
  import org.chromium.chrome.browser.read_later.ReadingListBackPressHandler;
@@ -294,7 +295,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.reengagement.ReengagementNotificationController;
  import org.chromium.chrome.browser.safety_hub.SafetyHubMagicStackBuilder;
  import org.chromium.chrome.browser.search_engines.SearchEngineChoiceNotification;
-@@ -272,6 +307,8 @@ import org.chromium.chrome.browser.single_tab.SingleTabModuleBuilder;
+@@ -272,6 +308,8 @@ import org.chromium.chrome.browser.single_tab.SingleTabModuleBuilder;
  import org.chromium.chrome.browser.survey.ChromeSurveyController;
  import org.chromium.chrome.browser.sync.ui.SyncErrorMessage;
  import org.chromium.chrome.browser.tab.RedirectHandlerTabHelper;
@@ -303,7 +304,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.tab.Tab;
  import org.chromium.chrome.browser.tab.TabArchiveSettings;
  import org.chromium.chrome.browser.tab.TabArchiver;
-@@ -287,6 +324,7 @@ import org.chromium.chrome.browser.tab.TabLaunchTypeUtils;
+@@ -287,6 +325,7 @@ import org.chromium.chrome.browser.tab.TabLaunchTypeUtils;
  import org.chromium.chrome.browser.tab.TabObscuringHandler;
  import org.chromium.chrome.browser.tab.TabObserver;
  import org.chromium.chrome.browser.tab.TabSelectionType;
@@ -311,7 +312,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.tab.tab_restore.HistoricalTabModelObserver;
  import org.chromium.chrome.browser.tab_group_suggestion.GroupSuggestionsPromotionCoordinator;
  import org.chromium.chrome.browser.tab_group_suggestion.SuggestionEventObserver;
-@@ -370,6 +408,9 @@ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey
+@@ -370,6 +409,9 @@ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey
  import org.chromium.chrome.browser.ui.default_browser_promo.DefaultBrowserPromoUtils;
  import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeUtils;
  import org.chromium.chrome.browser.ui.edge_to_edge.TransitiveTopInsetProvider;
@@ -321,7 +322,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityClient;
  import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityExtras.IntentOrigin;
  import org.chromium.chrome.browser.ui.searchactivityutils.SearchActivityExtras.ResolutionType;
-@@ -378,6 +419,7 @@ import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncCoor
+@@ -378,6 +420,7 @@ import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncCoor
  import org.chromium.chrome.browser.ui.signin.SigninSurveyController;
  import org.chromium.chrome.browser.ui.signin.account_picker.AccountPickerBottomSheetStrings;
  import org.chromium.chrome.browser.ui.signin.history_sync.HistorySyncConfig;
@@ -329,7 +330,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.chrome.browser.ui.vertical_tabs.VerticalTabUtils;
  import org.chromium.chrome.browser.ui.vertical_tabs.VerticalTabUtils.LayoutSwitchEntryPoint;
  import org.chromium.chrome.browser.url_constants.ExtensionsUrlOverrideRegistry;
-@@ -390,12 +432,14 @@ import org.chromium.chrome.browser.util.ChromeAccessibilityUtil;
+@@ -390,12 +433,14 @@ import org.chromium.chrome.browser.util.ChromeAccessibilityUtil;
  import org.chromium.chrome.browser.util.DefaultBrowserInfo;
  import org.chromium.chrome.browser.xr.scenecore.XrModule;
  import org.chromium.components.bookmarks.BookmarkId;
@@ -344,7 +345,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.components.browser_ui.widget.gesture.BackPressHandler;
  import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulatorFactory;
  import org.chromium.components.embedder_support.util.UrlConstants;
-@@ -405,7 +449,10 @@ import org.chromium.components.feature_engagement.EventConstants;
+@@ -405,7 +450,10 @@ import org.chromium.components.feature_engagement.EventConstants;
  import org.chromium.components.feature_engagement.Tracker;
  import org.chromium.components.messages.MessageDispatcher;
  import org.chromium.components.messages.MessageDispatcherProvider;
@@ -355,7 +356,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.components.omnibox.OmniboxFocusReason;
  import org.chromium.components.prefs.PrefChangeRegistrar;
  import org.chromium.components.profile_metrics.BrowserProfileType;
-@@ -415,14 +462,18 @@ import org.chromium.components.tab_group_sync.SavedTabGroup;
+@@ -415,14 +463,18 @@ import org.chromium.components.tab_group_sync.SavedTabGroup;
  import org.chromium.components.tab_group_sync.TabGroupSyncService;
  import org.chromium.components.tab_group_sync.TabGroupUiActionHandler;
  import org.chromium.components.user_prefs.UserPrefs;
@@ -374,7 +375,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import org.chromium.ui.base.PageTransition;
  import org.chromium.ui.base.SelectFileDialog;
  import org.chromium.ui.base.WindowAndroid;
-@@ -442,6 +493,9 @@ import java.lang.annotation.Retention;
+@@ -442,6 +494,9 @@ import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
  import java.util.ArrayList;
  import java.util.Collections;
@@ -384,7 +385,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  import java.util.List;
  import java.util.Map;
  import java.util.Set;
-@@ -670,6 +724,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -670,6 +725,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
      private TabbedModeTabModelOrchestrator mTabModelOrchestrator;
      private @Nullable PrefChangeRegistrar mPrefChangeRegistrar;
      private TabModelSelectorBase mTabModelSelector;
@@ -400,7 +401,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
      private @Nullable TabModelSelectorObserver mTabModelSelectorObserver;
      private @Nullable TabModelSelectorTabObserver mNavigationFinishedObserver;
      private TabModelSelectorTabModelObserver mTabModelObserver;
-@@ -999,6 +1062,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -999,6 +1063,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                          private void closeIfNoTabsAndHomepageEnabled(
                                  boolean isPendingClosure, boolean shouldRemoveWindowWithZeroTabs) {
                              if (getTabModelSelector().getTotalTabCount() == 0) {
@@ -412,7 +413,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
                                  if (shouldRemoveWindowWithZeroTabs) {
                                      mMultiInstanceManager.closeChromeWindowIfEmpty(mWindowId);
                                  } else if (HomepageManager.getInstance()
-@@ -1121,6 +1189,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -1121,6 +1190,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
      }
  
      private void showOpenInNewTabToast() {
@@ -424,7 +425,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          Toast toast = Toast.makeText(this, R.string.open_in_new_tab_toast, Toast.LENGTH_SHORT);
          Runnable showToast =
                  () -> {
-@@ -1708,6 +1781,46 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -1708,6 +1782,46 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              }
  
              super.finishNativeInitialization();
@@ -471,7 +472,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  
              TabbedStartupCoordinator.onNativeInitialized(originalProfile);
  
-@@ -2006,6 +2119,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2006,6 +2120,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                  return;
              }
  
@@ -482,7 +483,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
              super.onNewIntent(intent);
  
              boolean shouldShowRegularOverviewMode =
-@@ -2034,6 +2151,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2034,6 +2152,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              }
              super.onNewIntentWithNative(intent);
  
@@ -491,7 +492,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
              if (!IntentHandler.shouldIgnoreIntent(intent, this, /* isCustomTab= */ false)) {
                  maybeHandleOpenTabGroupIntent(intent);
                  maybeHandleUrlIntent(intent);
-@@ -2046,6 +2165,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2046,6 +2166,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
  
              if (IntentUtils.isMainIntentFromLauncher(intent)) {
                  logMainIntentBehavior(intent);
@@ -500,7 +501,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
              }
  
              if (CommandLine.getInstance().hasSwitch(ContentSwitches.ENABLE_TEST_INTENTS)) {
-@@ -2132,6 +2253,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2132,6 +2254,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          RecordUserAction.record("TabGroups.HubSearchTabGroupSuggestionClicked");
      }
  
@@ -536,7 +537,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
      /**
       * @param intent The received intent.
       * @return Whether the Intent was successfully handled.
-@@ -2170,6 +2320,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2170,6 +2321,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                          getTabModelSelector(), getLayoutManager(), tabIdToBringToFront);
              }
          }
@@ -551,7 +552,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          if (url == null
                  && tabIdToBringToFront == Tab.INVALID_TAB_ID
                  && !hasTabWaitingForReparenting) {
-@@ -2563,6 +2721,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2563,6 +2722,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          // process intents. Any subsequent intents are carried through onNewIntent.
          try {
              TraceEvent.begin("ChromeTabbedActivity.initializeState");
@@ -562,7 +563,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  
              super.initializeState();
              Log.i(TAG, "#initializeState");
-@@ -2725,7 +2887,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2725,7 +2888,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              }
  
              if (getSavedInstanceState() == null && intent != null) {
@@ -573,7 +574,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
                      isLaunchingDraggedTabOrGroup = maybeLaunchDraggedTabOrGroupInWindow(intent);
                      // If launching tab or group drag was successful, ignore handling url intent.
                      isIntentWithEffect =
-@@ -2822,8 +2986,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2822,8 +2987,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                  Tab currentTab = getActivityTab();
                  boolean isTabNtp = isTabRegularNtp(currentTab);
                  boolean isTabWebUiNtp = UrlOverrideUtils.isWebUiNtpOverrideEnabled();
@@ -583,7 +584,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
                      // This will be a NTP, but the native page hasn't been created yet. Need to wait
                      // for this to be created before allowing the toolbar to draw. The WebUI NTP is
                      // not a native Tab, so we don't wait for it to be created, otherwise it hangs
-@@ -2945,12 +3108,16 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -2945,12 +3109,16 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          } else {
              url = homepageGurl.getSpec();
          }
@@ -606,7 +607,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  
          // If we didn't call setInitialOverviewState() in onStartWithNative() because
          // mPendingInitialTabCreation was true then do so now.
-@@ -3202,11 +3369,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -3202,11 +3370,15 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                      if (fromAppWidget || fromLauncherShortcut) {
                          // We are using the message introduced for quick action search widget
                          // for both the widget and the launcher shortcut here.
@@ -627,7 +628,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
                      } else {
                          assert false : "Tried to open incognito tab while incognito disabled";
                          Log.e(TAG, "Tried to open incognito tab while incognito disabled");
-@@ -4520,6 +4691,21 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -4520,6 +4692,21 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              boolean fromMenu,
              @Nullable Bundle menuItemData,
              @Nullable MotionEventInfo triggeringMotion) {
@@ -649,7 +650,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          final Tab currentTab = getActivityTab();
          boolean currentTabIsNtp = isTabNtp(currentTab);
          if (id == R.id.new_tab_menu_id) {
-@@ -5237,7 +5423,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5237,7 +5424,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              return true;
          } else if (shouldCloseTab) {
              MinimizeAppAndCloseTabBackPressHandler.record(MinimizeAppAndCloseTabType.CLOSE_TAB);
@@ -662,7 +663,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
              return true;
          }
          return false;
-@@ -5282,6 +5472,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5282,6 +5473,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
                              this::minimizationShouldCloseTab,
                              this::closeTabUponMinimization,
                              this::sendToBackground);
@@ -670,7 +671,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
              mBackPressManager.addHandler(
                      mMinimizeAppAndCloseTabBackPressHandler,
                      BackPressHandler.Type.MINIMIZE_APP_AND_CLOSE_TAB);
-@@ -5292,6 +5483,18 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5292,6 +5484,18 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          }
      }
  
@@ -689,7 +690,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
      /**
       * On Android 16+ (Baklava), registers {@link
       * SystemOnBackInvokedCallbacks#moveTaskToBackCallback} at {@link
-@@ -5559,6 +5762,978 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5559,6 +5763,983 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          }
      }
  
@@ -1594,6 +1595,11 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
 +    private AeriToolbar.PageActions createAeriPageActions() {
 +        return new AeriToolbar.PageActions() {
 +            @Override
++            public ChromeSiteSettingsDelegate siteSettingsDelegate(Tab tab) {
++                return new ChromeSiteSettingsDelegate(ChromeTabbedActivity.this, tab.getProfile());
++            }
++
++            @Override
 +            public AeriToolbar.PageOptions read() {
 +                Tab tab = getActivityTab();
 +                WebContents contents = tab == null ? null : tab.getWebContents();
@@ -1668,7 +1674,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
      private void showOverview() {
          if (mLayoutManager == null || TabSwitcherUtils.isGridTabSwitcherDisabled()) return;
  
-@@ -5595,6 +6770,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5595,6 +6776,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
              super.onSaveInstanceState(outState);
              CipherLazyHolder.sCipherInstance.saveToBundle(outState);
              saveToBaseBundle(outState);
@@ -1677,7 +1683,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          }
      }
  
-@@ -5636,6 +6813,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5636,6 +6819,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
      @Override
      @SuppressWarnings("NullAway")
      public void onDestroyInternal() {
@@ -1688,7 +1694,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
  
          if (mPrefChangeRegistrar != null) {
              mPrefChangeRegistrar.destroy();
-@@ -5822,8 +7003,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5822,8 +7009,35 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
          }
      }
  
@@ -1724,7 +1730,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          Boolean result =
                  KeyboardShortcuts.dispatchKeyEvent(
                          event,
-@@ -5878,6 +7086,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -5878,6 +7092,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
      }
  
      private void showFullHistorySheet() {
@@ -1736,7 +1742,7 @@ index 44e33fe8aa4..faa4e5cd2f7 100644
          ((TabbedRootUiCoordinator) mRootUiCoordinator).showFullHistorySheet();
      }
  
-@@ -6113,7 +7326,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+@@ -6113,7 +7332,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
  
      /** Returns whether to show a NTP as the home surface at startup on tablet in regular mode. */
      private boolean shouldShowNtpHomeSurfaceOnStartup() {

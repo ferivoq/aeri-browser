@@ -70,13 +70,37 @@ internal object AeriDocumentAppearance {
         val scale = appearance.textSize / 100f
         return """
         (() => {
-            if (location.origin !== ${JSONObject.quote(origin)}) return false;
+            if (location.origin !== ${JSONObject.quote(origin)} || !document.documentElement) return null;
+            const topEdges = () => {
+                const margin = Math.max(1, Math.floor(innerWidth / 40));
+                return [document.elementsFromPoint(margin, 1),
+                    document.elementsFromPoint(innerWidth - margin - 1, 1)];
+            };
+            const statusColor = () => {
+                if (!$recolor) return null;
+                const canvas = new OffscreenCanvas(1, 1);
+                const pixel = canvas.getContext('2d', { willReadFrequently: true });
+                if (!pixel) return null;
+                const solidColor = nodes => {
+                    for (const node of nodes) {
+                        if (!node) continue;
+                        pixel.clearRect(0, 0, 1, 1);
+                        pixel.fillStyle = getComputedStyle(node).backgroundColor;
+                        pixel.fillRect(0, 0, 1, 1);
+                        const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+                        if (a === 255) return (r << 16) | (g << 8) | b;
+                    }
+                    return null;
+                };
+                const [left, right] = topEdges().map(solidColor);
+                return left !== null && left === right ? left : solidColor([document.body, document.documentElement]);
+            };
             let state = globalThis.aeriDocumentAppearance;
             const font = $font;
             const tint = ${tint?.let(JSONObject::quote) ?: "null"};
             const lightBase = $lightBase;
             const scale = $scale;
-            if (!state && !$force && !font && !$recolor && scale === 1) return true;
+            if (!state && !$force && !font && !$recolor && scale === 1) return statusColor();
             if (!state) {
                 state = {
                     banners: new CSSStyleSheet(), hidden: new CSSStyleSheet(),
@@ -89,7 +113,6 @@ internal object AeriDocumentAppearance {
                 ];
             }
             ${adUpdate?.let(AeriAdCosmetics::updateScript).orEmpty()}
-            if (!document.documentElement) return false;
             $extra
 
             ${if (recolor) """
@@ -190,7 +213,7 @@ internal object AeriDocumentAppearance {
                     watchNewText();
                 }
             }
-            return true;
+            return statusColor();
         })();
         """.trimIndent()
     }
@@ -289,25 +312,25 @@ internal object AeriDocumentAppearance {
                 }
             };
 
-            const drain = () => {
+            const drain = (leading = []) => {
                 idle = null;
-                const nodes = [];
-                while (nodes.length < 120 && visited < scanLimit) {
+                const nodes = new Set(leading);
+                while (nodes.size < 120 && visited < scanLimit) {
                     if (!walker) {
                         const next = pending.values().next().value;
                         if (!next) break;
                         pending.delete(next);
                         walker = document.createTreeWalker(next, NodeFilter.SHOW_ELEMENT);
-                        nodes.push(next);
+                        nodes.add(next);
                         visited++;
                     } else {
                         const next = walker.nextNode();
                         if (!next) { walker = null; continue; }
-                        nodes.push(next);
+                        nodes.add(next);
                         visited++;
                     }
                 }
-                paint(nodes);
+                paint([...nodes]);
                 if (visited >= scanLimit) {
                     pending.clear();
                     walker = null;
@@ -316,7 +339,7 @@ internal object AeriDocumentAppearance {
                 if (pending.size || walker) schedule();
             };
             const schedule = () => {
-                if (idle === null) idle = requestIdleCallback(drain, { timeout: 160 });
+                if (idle === null) idle = requestIdleCallback(() => drain(), { timeout: 160 });
             };
             const rescan = () => {
                 if (idle !== null) cancelIdleCallback(idle);
@@ -324,7 +347,8 @@ internal object AeriDocumentAppearance {
                 pending.add(root);
                 visited = 0;
                 walker = null;
-                drain();
+                // Recolor the visible edge before handing the rest of the scan to idle work.
+                drain(topEdges().flat());
             };
             const observe = records => {
                 for (const record of records) {

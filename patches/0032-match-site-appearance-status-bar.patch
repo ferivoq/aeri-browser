@@ -1,0 +1,44 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -734,6 +734,9 @@
+     private int mAeriSampledColor;
+     private int mAeriSampledTabId = Tab.INVALID_TAB_ID;
+     private @Nullable GURL mAeriSampledUrl;
++    private int mAeriSiteAppearanceColor;
++    private int mAeriSiteAppearanceTabId = Tab.INVALID_TAB_ID;
++    private @Nullable GURL mAeriSiteAppearanceUrl;
+     private @Nullable TabModelSelectorObserver mTabModelSelectorObserver;
+     private @Nullable TabModelSelectorTabObserver mNavigationFinishedObserver;
+     private TabModelSelectorTabModelObserver mTabModelObserver;
+@@ -6373,6 +6376,11 @@
+                 || tab.isNativePage() || tab.getWebContents() == null || !tab.isThemingAllowed()) {
+             return super.getBaseStatusBarColor(tab);
+         }
++        if (mAeriSiteAppearanceTabId == tab.getId()
++                && tab.getUrl().equals(mAeriSiteAppearanceUrl)
++                && Color.alpha(mAeriSiteAppearanceColor) == 255) {
++            return mAeriSiteAppearanceColor;
++        }
+         int theme = tab.getThemeColor();
+         if (Color.alpha(theme) == 255) return theme;
+         if (mAeriSampledTabId == tab.getId() && tab.getUrl().equals(mAeriSampledUrl)
+@@ -6563,5 +6571,18 @@
+                 mAeriSampledColor = sampledColor;
+                 mAeriSampledTabId = tab.getId();
+                 mAeriSampledUrl = tab.getUrl();
++                mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
++            }
++
++            @Override
++            public void siteAppearanceColorChanged(Tab tab, int color) {
++                if (tab != getActivityTab() || isFinishing() || isDestroyed()) return;
++                if (mAeriSiteAppearanceColor == color && mAeriSiteAppearanceTabId == tab.getId()
++                        && tab.getUrl().equals(mAeriSiteAppearanceUrl)) {
++                    return;
++                }
++                mAeriSiteAppearanceColor = color;
++                mAeriSiteAppearanceTabId = tab.getId();
++                mAeriSiteAppearanceUrl = tab.getUrl();
+                 mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
+             }

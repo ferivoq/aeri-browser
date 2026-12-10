@@ -1,0 +1,81 @@
+diff --git a/chrome/browser/ui/android/theme/java/src/org/chromium/chrome/browser/theme/BottomUiThemeColorProvider.java b/chrome/browser/ui/android/theme/java/src/org/chromium/chrome/browser/theme/BottomUiThemeColorProvider.java
+index 0e8116cf248..a1486c0e49a 100644
+--- a/chrome/browser/ui/android/theme/java/src/org/chromium/chrome/browser/theme/BottomUiThemeColorProvider.java
++++ b/chrome/browser/ui/android/theme/java/src/org/chromium/chrome/browser/theme/BottomUiThemeColorProvider.java
+@@ -6,6 +6,7 @@ package org.chromium.chrome.browser.theme;
+
+ import android.content.Context;
+ import android.content.res.ColorStateList;
++import android.graphics.Color;
+
+ import androidx.annotation.ColorInt;
+
+@@ -33,9 +34,8 @@ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+  * This allows other bottom controls using this class to match the toolbar's color when it's
+  * visually adjacent to them.
+  *
+- * <p>3. When AndroidBottomBar is enabled, the behavior of 1 and 2 is ignored. The background color
+- * is determined by the BottomControlsStacker, which is the source of truth for the theme color of
+- * the bottom controls. The tints continue to use the hardcoded combos.
++ * <p>3. With AndroidBottomBar or Aeri, BottomControlsStacker supplies the background color from
++ * the visible bottom controls. The tints use the top-toolbar defaults.
+  */
+ @NullMarked
+ public class BottomUiThemeColorProvider extends ThemeColorProvider
+@@ -54,7 +54,7 @@ public class BottomUiThemeColorProvider extends ThemeColorProvider
+     private final BottomControlsStacker mBottomControlsStacker;
+     private final IncognitoStateProvider mIncognitoStateProvider;
+     // This flag never changes during runtime so we can cache it.
+-    private final boolean mIsBottomBarEnabled;
++    private final boolean mUsesStackedBottomUiColor;
+     private @ControlsPosition int mControlsPosition;
+     private boolean mIncognito;
+
+@@ -78,7 +78,9 @@ public class BottomUiThemeColorProvider extends ThemeColorProvider
+         mBrowserControlsStateProvider = browserControlsStateProvider;
+         mBottomControlsStacker = bottomControlsStacker;
+         mIncognitoStateProvider = incognitoStateProvider;
+-        mIsBottomBarEnabled = BottomBarConfigUtils.isBottomBarEnabled(context);
++        mUsesStackedBottomUiColor =
++                BottomBarConfigUtils.isBottomBarEnabled(context)
++                        || BottomBarConfigUtils.isAeriToolbarEnabled(context);
+         mControlsPosition = browserControlsStateProvider.getControlsPosition();
+         mPrimaryBackgroundColorWithTopToolbar = SemanticColorUtils.getColorSurface(context);
+         mIncognitoBackgroundColorWithTopToolbar = context.getColor(R.color.tab_strip_bg_incognito);
+@@ -111,12 +113,7 @@ public class BottomUiThemeColorProvider extends ThemeColorProvider
+
+     @Override
+     public void onBottomControlsBackgroundColorChanged(@ColorInt int backgroundColor) {
+-        // When the bottom bar is enabled, BottomControlsStacker becomes the source of truth for the
+-        // theme color of the bottom controls so we need to listen for its background color changes.
+-        //
+-        // When the bottom bar is disabled BottomUiThemeColorProvider drives updates into the
+-        // BottomControlsStacker. See updateColorAndTint().
+-        if (mIsBottomBarEnabled) {
++        if (mUsesStackedBottomUiColor) {
+             updateColorAndTint(false);
+         }
+     }
+@@ -144,8 +141,11 @@ public class BottomUiThemeColorProvider extends ThemeColorProvider
+     }
+
+     private void updateColorAndTint(boolean animate) {
+-        if (mIsBottomBarEnabled) {
+-            updatePrimaryColor(mBottomControlsStacker.getBackgroundColor(), animate);
++        if (mUsesStackedBottomUiColor) {
++            int stackedColor = mBottomControlsStacker.getBackgroundColor();
++            updatePrimaryColor(
++                    stackedColor == Color.TRANSPARENT ? getColorForTopAnchoredToolbar() : stackedColor,
++                    animate);
+             // Here we assume that while the BottomControlsStacker background color might be
+             // slightly different from the toolbar background color, the tints should follow the
+             // defaults for the current theme. If this assumption doesn't hold,
+@@ -163,7 +163,7 @@ public class BottomUiThemeColorProvider extends ThemeColorProvider
+                     mToolbarThemeColorProvider.getActivityFocusTint(),
+                     mToolbarThemeColorProvider.getBrandedColorScheme());
+         }
+-        if (!mIsBottomBarEnabled) {
++        if (!mUsesStackedBottomUiColor) {
+             mBottomControlsStacker.notifyBackgroundColor(getThemeColor());
+         }
+     }

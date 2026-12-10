@@ -1,0 +1,17 @@
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2121,6 +2121,13 @@
+   chrome_public_apk_or_module_tmpl("chrome_public_apk") {
+     target_type = "android_apk"
+     apk_name = "ChromePublic"
++    if (chrome_public_manifest_package == "org.aeribrowser" ||
++        chrome_public_manifest_package == "org.aeribrowser.dev") {
++      # Android 17 switches SDK 37 apps to memfd-backed codec buffers. Some
++      # Widevine services cannot open those buffers. Keep Android's SDK 36
++      # compatibility path until protected playback is verified at SDK 37.
++      target_sdk_version = "36"
++    }
+     if (chrome_public_manifest_package == "org.aeribrowser") {
+       assert(aeri_release_version_name != "" && aeri_release_version_code != "")
+       version_name = aeri_release_version_name

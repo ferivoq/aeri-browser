@@ -3,6 +3,8 @@
 
 package org.chromium.chrome.browser.aeri
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.res.ColorStateList
@@ -10,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.text.TextUtils
@@ -29,6 +32,7 @@ import android.widget.LinearLayout
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -49,6 +53,7 @@ import org.chromium.chrome.browser.tab.TabObserver
 import org.chromium.components.tabs.TabAlert
 import org.chromium.components.embedder_support.util.UrlUtilities
 import org.chromium.url.GURL
+import kotlin.math.roundToInt
 
 /** Empty and Tabs share one modal surface over the current Chromium layout. */
 internal class AeriTabOverview(
@@ -146,18 +151,48 @@ internal class AeriTabOverview(
     }
     private var pageUsesDarkIcons = false
     private var darkStatusIcons: Boolean? = null
-    private val bookmarks = AeriUi.text(activity, 14f).apply {
+    private val emptyBookmarkGlyph = AeriUi.icon(activity, Icon.BOOKMARK, 20).apply {
+        setBounds(0, 0, dp(22), dp(22))
+    }
+    private val emptyBookmarks = AeriUi.text(activity, 16f).apply {
         setText(R.string.aeri_bookmarks)
-        setPaddingRelative(dp(12), 0, dp(12), 0)
+        setPaddingRelative(dp(16), 0, dp(16), 0)
+        minHeight = dp(AeriUi.TARGET)
         gravity = Gravity.CENTER
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        val icon = AeriUi.icon(activity, Icon.BOOKMARK, 18)
-        icon.setBounds(0, 0, dp(20), dp(20))
-        setCompoundDrawablesRelative(icon, null, null, null)
+        setCompoundDrawablesRelative(emptyBookmarkGlyph, null, null, null)
         compoundDrawablePadding = dp(6)
         isFocusable = true
         setOnClickWithHaptic { if (!transitioning) onBookmarks(false) }
+    }
+    private val bookmarks = AeriUi.button(activity, Icon.BOOKMARK, R.string.aeri_bookmarks) {
+        if (!transitioning) onBookmarks(false)
+    }.apply {
+        visibility = View.GONE
+        tooltipText = contentDescription
+    }
+    private val emptyLabel = AeriUi.text(activity, 18f, AeriUi.MUTED).apply {
+        setText(R.string.aeri_no_open_tabs)
+        gravity = Gravity.CENTER
+    }
+    private val emptyGlow = View(activity).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val emptyState = FrameLayout(activity).apply {
+        visibility = View.GONE
+        addView(emptyGlow, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(emptyLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(emptyBookmarks, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            })
+        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER).apply {
+            marginStart = dp(AeriUi.MARGIN)
+            marginEnd = dp(AeriUi.MARGIN)
+        })
     }
     private val readLater = AeriUi.button(activity, Icon.READER, R.string.aeri_read_later, onClick = onReadLater)
     private val history = AeriUi.button(activity, Icon.HISTORY, R.string.aeri_history, onClick = onHistory)
@@ -165,6 +200,34 @@ internal class AeriTabOverview(
     private val recentlyClosed = AeriUi.button(
         activity, Icon.RELOAD, R.string.aeri_recently_closed, onClick = onRecentlyClosed,
     )
+    private val shortcuts = object : LinearLayout(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val visibleCount = (0 until childCount).count { getChildAt(it).visibility != View.GONE }
+            val target = dp(AeriUi.TARGET)
+            val width = if (visibleCount == 0 || MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                target
+            } else {
+                minOf(target, MeasureSpec.getSize(widthMeasureSpec) / visibleCount)
+            }
+            for (index in 0 until childCount) getChildAt(index).layoutParams.width = width
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
+        for (button in listOf(bookmarks, recentlyClosed, readLater, history, privateToggle)) {
+            addView(button, LinearLayout.LayoutParams(dp(AeriUi.TARGET), MATCH_PARENT))
+        }
+    }
+    private val header = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(privateTitle, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        addView(shortcuts, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+    }
+    private val controls = FrameLayout(activity)
+    private val chromeMotionViews = listOf(header, controls, emptyLabel, emptyBookmarks, emptyGlow)
+    private val chromeMotionCurve = AeriUi.sheetOpeningMotion()
+    private val bookmarkGlyph = AeriUi.icon(activity, Icon.BOOKMARK, 20)
+    private var bookmarkLayout: OneShotPreDrawListener? = null
+    private var bookmarkMove: ValueAnimator? = null
     private val add = AeriUi.button(activity, Icon.PLUS, R.string.aeri_new_tab, AeriUi.PILL, onSearch)
     private val closeAll = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
@@ -364,24 +427,13 @@ internal class AeriTabOverview(
             }
         })
         stage.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        stage.addView(emptyState, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         stage.addView(closeAll, FrameLayout.LayoutParams(WRAP_CONTENT, dp(AeriUi.TARGET),
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) })
-        val library = LinearLayout(activity).apply {
-            addView(recentlyClosed, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
-            addView(readLater, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
-            addView(history, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
-            addView(privateToggle, LinearLayout.LayoutParams(dp(AeriUi.TARGET), dp(AeriUi.TARGET)))
-        }
-        body.addView(LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(bookmarks, LinearLayout.LayoutParams(0, dp(AeriUi.TARGET), 1f))
-            addView(privateTitle, LinearLayout.LayoutParams(0, dp(AeriUi.TARGET), 1f))
-            addView(library, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
-        }, FrameLayout.LayoutParams(MATCH_PARENT, dp(AeriUi.TARGET), Gravity.TOP).apply {
+        body.addView(header, FrameLayout.LayoutParams(MATCH_PARENT, dp(AeriUi.TARGET), Gravity.TOP).apply {
             marginStart = dp(AeriUi.MARGIN)
             marginEnd = dp(AeriUi.MARGIN)
         })
-        val controls = FrameLayout(activity)
         body.addView(controls, FrameLayout.LayoutParams(MATCH_PARENT, dp(AeriUi.STRIP_HEIGHT), Gravity.BOTTOM))
         AeriUi.setDictationAction(add, onDictate)
         controls.addView(downloads, secondary(Gravity.START).apply { marginStart = dp(AeriUi.MARGIN) })
@@ -437,6 +489,7 @@ internal class AeriTabOverview(
 
     fun attachSpaces(view: View, callback: OnBackPressedCallback): Window? {
         val window = dialog.window ?: return null
+        finishBookmarkMove()
         dialog.onBackPressedDispatcher.addCallback(callback)
         body.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -481,7 +534,133 @@ internal class AeriTabOverview(
             activity, if (privateMode) AeriUi.INCOGNITO_FIELD else Color.TRANSPARENT, 24,
         )
         closeAll.background = AeriUi.ripple(activity, AeriUi.FIELD, 24)
-        bookmarks.background = AeriUi.ripple(activity, 0x24ffffff, 16)
+        emptyBookmarks.background = AeriUi.ripple(activity, ColorUtils.setAlphaComponent(regularIcon, 0x24), 16)
+        emptyBookmarks.setTextColor(regularIcon)
+        emptyBookmarks.compoundDrawableTintList = ColorStateList.valueOf(regularIcon)
+        emptyLabel.setTextColor(AeriUi.color(activity, AeriUi.MUTED))
+        emptyGlow.background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = dp(158).toFloat()
+            colors = intArrayOf(ColorUtils.setAlphaComponent(AeriUi.accent(activity), 0x20), Color.TRANSPARENT)
+        }
+        bookmarks.setImageDrawable(AeriUi.icon(activity, Icon.BOOKMARK, 20))
+        recentlyClosed.setImageDrawable(AeriUi.icon(activity, Icon.RELOAD, 20))
+        readLater.setImageDrawable(AeriUi.icon(activity, Icon.READER, 20))
+        history.setImageDrawable(AeriUi.icon(activity, Icon.HISTORY, 20))
+        styleShortcuts()
+    }
+
+    private fun styleShortcuts() {
+        shortcuts.background = if (!privateMode) {
+            AeriUi.surface(activity, ColorUtils.setAlphaComponent(regularIcon, 0x14), 26).apply {
+                setStroke(dp(1), ColorUtils.setAlphaComponent(regularIcon, 0x13))
+            }
+        } else null
+    }
+
+    private fun layoutHeader() {
+        header.gravity = if (privateMode) Gravity.CENTER_VERTICAL else Gravity.CENTER
+        val params = header.layoutParams as FrameLayout.LayoutParams
+        params.topMargin = if (privateMode) 0 else dp(4)
+        header.layoutParams = params
+    }
+
+    private fun revealChrome(includeBars: Boolean, morphing: Boolean = false, movingBookmark: Boolean = false) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        if (includeBars) {
+            slideIn(header, offset = -14, delay = 0)
+            if (!morphing) slideIn(controls, offset = 22, delay = 55)
+        }
+        if (privateMode) return
+        if (showingEmpty) {
+            slideIn(emptyGlow, offset = 0, delay = 25)
+            slideIn(emptyLabel, offset = 12, delay = 35)
+            if (!movingBookmark) slideIn(emptyBookmarks, offset = 20, delay = 65)
+        }
+    }
+
+    private fun positionInRoot(view: View): IntArray {
+        val origin = IntArray(2).also(root::getLocationInWindow)
+        return IntArray(2).also {
+            view.getLocationInWindow(it)
+            it[0] -= origin[0]
+            it[1] -= origin[1]
+        }
+    }
+
+    private fun moveBookmarkToEmptyState() {
+        val (left, top) = positionInRoot(bookmarks)
+        val startX = left + bookmarks.width / 2f
+        val startY = top + bookmarks.height / 2f
+        val rtl = shortcuts.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val rowOffset = bookmarks.width / 2f * if (rtl) -1 else 1
+        val startSize = minOf(dp(20), bookmarks.width)
+        emptyBookmarks.alpha = 0f
+        emptyBookmarkGlyph.alpha = 0
+        shortcuts.translationX = rowOffset
+
+        // The destination is measured when Empty is laid out, including the localized label.
+        bookmarkLayout = OneShotPreDrawListener.add(root) {
+            bookmarkLayout = null
+            val (targetLeft, targetTop) = positionInRoot(emptyBookmarks)
+            val endSize = emptyBookmarkGlyph.bounds.width()
+            val endX = targetLeft + if (emptyBookmarks.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                emptyBookmarks.width - emptyBookmarks.paddingRight - endSize / 2f
+            } else emptyBookmarks.paddingLeft + endSize / 2f
+            val endY = targetTop + emptyBookmarks.height / 2f
+            bookmarkGlyph.setTint(regularIcon)
+            root.overlay.add(bookmarkGlyph)
+            bookmarkMove = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 360L
+                interpolator = chromeMotionCurve
+                addUpdateListener {
+                    val t = it.animatedFraction
+                    val x = startX + (endX - startX) * t * (2f - t)
+                    val y = startY + (endY - startY) * t
+                    val radius = (startSize + (endSize - startSize) * t) / 2f
+                    bookmarkGlyph.setBounds((x - radius).roundToInt(), (y - radius).roundToInt(),
+                        (x + radius).roundToInt(), (y + radius).roundToInt())
+                    root.invalidate()
+                    shortcuts.translationX = rowOffset * (1f - t)
+                    emptyBookmarks.alpha = ((t - .55f) / .45f).coerceIn(0f, 1f)
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = finishBookmarkMove()
+                })
+                start()
+            }
+        }
+    }
+
+    private fun finishBookmarkMove() {
+        bookmarkLayout?.removeListener()
+        bookmarkLayout = null
+        bookmarkMove?.apply {
+            removeAllListeners()
+            cancel()
+        }
+        bookmarkMove = null
+        root.overlay.remove(bookmarkGlyph)
+        emptyBookmarkGlyph.alpha = 255
+        emptyBookmarks.alpha = 1f
+        shortcuts.translationX = 0f
+    }
+
+    private fun slideIn(view: View, offset: Int, delay: Long) {
+        view.animate().cancel()
+        view.translationY = dp(offset).toFloat()
+        view.alpha = 0f
+        view.animate().translationY(0f).alpha(1f).setStartDelay(delay).setDuration(250L)
+            .setInterpolator(chromeMotionCurve).start()
+    }
+
+    private fun resetChromeMotion() {
+        finishBookmarkMove()
+        for (view in chromeMotionViews) {
+            view.animate().cancel()
+            view.translationY = 0f
+            view.alpha = 1f
+        }
     }
 
     private fun renderModeFrame(fraction: Float) {
@@ -528,6 +707,7 @@ internal class AeriTabOverview(
         val incognito = state.mode == BrowserController.BrowserMode.INCOGNITO
         val modeChanged = privateMode != incognito
         if (modeChanged) {
+            resetChromeMotion()
             privateMode = incognito
             pendingFocus = null
             finishEntry()
@@ -537,6 +717,11 @@ internal class AeriTabOverview(
         }
         val firstRender = renderedSpace == null
         val spaceChanged = !incognito && renderedSpace?.let { it != space } == true
+        val becameEmpty = empty && !showingEmpty
+        val movingBookmark = becameEmpty && !spaceChanged && !transitioning && bookmarks.isShown &&
+            bookmarks.width > 0 && ValueAnimator.areAnimatorsEnabled()
+        if (!empty && showingEmpty) finishBookmarkMove()
+        if (movingBookmark) moveBookmarkToEmptyState()
         renderedSpace = space
         showingEmpty = empty
         activeTab = state.activePage?.tabId
@@ -547,21 +732,28 @@ internal class AeriTabOverview(
         history.visibility = recentlyClosed.visibility
         conversations.visibility = recentlyClosed.visibility
         readLater.visibility = recentlyClosed.visibility
-        bookmarks.visibility = recentlyClosed.visibility
+        emptyState.visibility = if (empty && !incognito) View.VISIBLE else View.GONE
+        bookmarks.visibility = if (empty || incognito) View.GONE else View.VISIBLE
         downloads.visibility = recentlyClosed.visibility
         settings.visibility = recentlyClosed.visibility
         privateTitle.visibility = if (privateMode) View.VISIBLE else View.GONE
         privateToggle.visibility = if (privateMode || privateModeAvailable) View.VISIBLE else View.GONE
-        privateToggle.setImageDrawable(AeriUi.icon(activity, if (privateMode) Icon.EYES_FILLED else Icon.EYES))
+        privateToggle.setImageDrawable(AeriUi.icon(activity, if (privateMode) Icon.EYES_FILLED else Icon.EYES,
+            if (privateMode) 24 else 20))
         privateToggle.contentDescription = activity.getString(
             if (privateMode) R.string.aeri_exit_incognito else R.string.aeri_enter_incognito,
         )
+        if (firstRender || modeChanged) layoutHeader()
         if (modeChanged) modeMotion.show(incognito, animated = !firstRender)
         if (empty) {
             finishEntry()
+            if (becameEmpty || firstRender || modeChanged) {
+                revealChrome(includeBars = firstRender || modeChanged, movingBookmark = movingBookmark)
+            }
             cards.submitList(emptyList())
             return
         }
+        if ((firstRender || modeChanged) && !animateEntry) revealChrome(includeBars = true)
         val activeId = activeTab?.value
         val allTabs = state.overviewTabs
         if (cards.currentList == allTabs) {
@@ -588,6 +780,7 @@ internal class AeriTabOverview(
         disposed = true
         if (snackbarAnchored) host.setSnackbarHost(null, snackbarBottomMargin)
         modeMotion.cancel()
+        resetChromeMotion()
         motion.clear()
         hideStrip()
         enterFloatingBar = null
@@ -652,10 +845,15 @@ internal class AeriTabOverview(
                 transitioning = true
                 backdrop.alpha = 1f
                 showStrip(floatingBar?.let { BarSnapshot.Floating(it) } ?: captureBar(), 0f)
+                revealChrome(includeBars = true, morphing = true)
                 val drawFrame: (Float) -> Unit = { progress ->
                     body.alpha = progress
                     updateStatusBackdrop(progress)
                     moveStrip(progress)
+                    // The browsing bar snapshot slides down first, ahead of the live controls.
+                    val dock = ((progress - .65f) / .35f).coerceIn(0f, 1f)
+                    controls.alpha = dock
+                    controls.translationY = dp(22) * (1f - dock)
                 }
                 if (frame != null && card != null && destination != null) {
                     card.setPreviewAlpha(0f)
@@ -678,6 +876,10 @@ internal class AeriTabOverview(
 
     private fun finishEntry() {
         backExit = null
+        if (animateEntry) {
+            controls.alpha = 1f
+            controls.translationY = 0f
+        }
         animateEntry = false
         backdrop.alpha = 1f
         body.alpha = 1f
@@ -716,6 +918,7 @@ internal class AeriTabOverview(
             return null
         }
         list.stopScroll()
+        resetChromeMotion()
         readPageStatusIcons()
         transitioning = true
         showStrip(bar, 1f)
